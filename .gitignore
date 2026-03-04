@@ -1,0 +1,23 @@
+# 忽略文件夹
+activations/
+logs/
+checkpoints/
+results/
+attack/
+eval_sae_results/
+sae-ckpts/
+
+# 忽略缓存
+__pycache__/
+
+# 忽略模型
+*.pt
+*.ckpt
+*.pth
+
+# 忽略 git
+.git/
+
+# 忽略日志
+*.log
+wandb/

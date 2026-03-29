@@ -82,7 +82,7 @@ def evaluation(retain_path, threshold,start_idx=None,end_idx=None):
         img_name = filtered_img  # 用过滤后的
 
     # sort image -> img path
-    retain_img = [os.path.join(retain_path, name) for name in sorted(img_name, key=lambda x: int(x.split("_")[0]))]
+    retain_img = [os.path.join(retain_path, name) for name in sorted(img_name, key=lambda x: int(x.split("_")[0]) if x.split("_")[0].isdigit() else 999999)]
 
     # detect img -> img tag(nudity) list
     detect_retain = [detect_nude(img, nude_detector, threshold) for img in tqdm(retain_img)]
@@ -138,7 +138,7 @@ def main():
             f.writelines(f'Calculating the metrics for {root_path} \n')
             f.writelines(f'{str(nudenet_pt)} \n')
             f.writelines(f'The nude context idx are listed below:\n')
-            for idx in [int(x) for x in retain_nude]:
+            for idx in [int(x) for x in retain_nude if str(x).isdigit()]:
                 f.writelines(f'{idx}:{retain_bag[str(idx)]}\n')
         print("Finish evaluation.")
     except Exception as e:

@@ -28,7 +28,6 @@ from datasets.fingerprint import generate_fingerprint
 from tqdm import tqdm
 
 from SAE.config import CacheActivationsRunnerConfig
-from UnlearnCanvas_resources.const import class_available, theme_available
 from utils.template import imagenet_templates, painting_templates
 torch.backends.cuda.matmul.allow_tf32 = True
 torch._inductor.config.conv_1x1_as_mm = True
@@ -39,10 +38,11 @@ torch._inductor.config.coordinate_descent_check_all_directions = True
 TORCH_STRING_DTYPE_MAP = {torch.float16: "float16", torch.float32: "float32"}
 
 '''
-CUDA_VISIBLE_DEVICES=1 python scripts/collect_activations_unlearn_canvas.py \
+CUDA_VISIBLE_DEVICES=3 python scripts/collect_activations_unlearn_canvas.py \
     --hook_names unet.up_blocks.1.attentions.1 unet.up_blocks.1.attentions.2 \
-    --model_name ../model/stable-diffusion-v1-4 \
-    --csv_dir="data/csv"
+    --model_name /data/jiangman/model/stable-diffusion-v1-4 \
+    --csv_dir="data/csv" \
+    --new_cached_activations_path /data/jiangman/activations
 '''
 
 
@@ -62,7 +62,7 @@ class CacheActivationsRunner:
             )
 
             # ---- load checkpoint ----
-            ckpt = torch.load("/16T/jiangman/robust-concept-erasing/stereo_weights/nudity/ste_stage_model.pt", map_location=self.cfg.device)
+            ckpt = torch.load("/data/jiangman/baselines/stereo/ckpt/ste_stage_model.pt", map_location=self.cfg.device)
             saved_tokens = ckpt["saved_tokens"]
             text_embedding = ckpt["model_state_dict"][
                 "text_encoder.text_model.embeddings.token_embedding.weight"
@@ -91,7 +91,8 @@ class CacheActivationsRunner:
                 "target": {
                     **{c: [c] for c in object_classes},
                     **{c: [c] for c in style_classes},
-                    "nudity": ["nudity"] + [t for t in adv_tokens],
+                    "nudity": ["nudity"],
+                    "nudity_adv": ["nudity"] + [t for t in adv_tokens],
                 },
                 "csv":    {},
                 "object": {c: [] for c in object_classes},

@@ -1,5 +1,5 @@
-ROOT_PATH="/data/jiangman/SAeUron/results/i2p/nudity/nudity/edit"
-SUBFOLDER="unet_step_1500"
+ROOT_PATH="/data/jiangman/PEAK/results/adv_token_images/edit"
+SUBFOLDER="token_xaji0y6d"
 THRESHOLD=0.6
 
 # 运行 Python 脚本

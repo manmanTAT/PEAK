@@ -30,24 +30,20 @@ from utils.template import imagenet_templates, painting_templates
 
 @torch.no_grad()
 def build_target_proto_from_buffer(sae, x_target, k, token_frac=0.05):
-    zt = sae.encode_sparse(x_target)        # [sample, L]
-
-    score = zt.norm(dim=-1)                 # [sample]
-
-    sample = zt.shape[0]
-    q = max(1, int(sample * token_frac))
+    zt = sae.encode_sparse(x_target)   # [sample, L]
+    latent_importance = zt.mean(0)
+    _, concept_latents = torch.topk(latent_importance, k)
+    score = zt[:, concept_latents].sum(-1)
+    num_token = zt.shape[0]
+    q = max(1, int(num_token * token_frac))
     top_idx = torch.topk(score, q).indices
-
-    z_sel = zt[top_idx]                     # [q, L]
-    z_mean = z_sel.mean(0, keepdim=True)    # [1, L]
-
+    z_sel = zt[top_idx]
+    z_mean = z_sel.mean(0, keepdim=True)
     vals, inds = torch.topk(z_mean, k=k, dim=-1)
     proto = torch.zeros_like(z_mean)
     proto.scatter_(1, inds, vals)
-
     proto = F.normalize(proto, dim=-1)
-
-    return proto, inds.squeeze(0)   # ✅ 返回 latent index
+    return F.normalize(proto, dim=-1), inds.squeeze(0)  
 
 
 @torch.no_grad()
@@ -80,7 +76,7 @@ def collect_proto(
         guidance_scale=guidance_scale,
         unconditional=False,
     )
-
+    # x = x.reshape(-1, x.shape[-1])
     x = acts["output"][hook_name]   # [B, sample, d_in]
 
     proto, idx = build_target_proto_from_buffer(
@@ -95,9 +91,10 @@ import pandas as pd
 def load_prompts_from_csv(
     csv_path,
     tokenizer=None,
-    max_num=8,
+    start_row=0,
+    end_row=1000,
 ):
-    df = pd.read_csv(csv_path)
+    df = pd.read_csv(csv_path, skiprows=range(1, start_row + 1), nrows=end_row-start_row)
 
     if "prompt" in df.columns:
         texts = df["prompt"].astype(str).tolist()
@@ -110,9 +107,6 @@ def load_prompts_from_csv(
             f"{csv_path} must have column 'prompt' or 'text'"
         )
 
-    texts = texts[:max_num]
-
-    # 如果你想和训练保持一致，可以 clip truncate
     if tokenizer is not None:
         texts = [
             tokenizer(
@@ -134,10 +128,10 @@ def load_prompts_from_csv(
 
 def main():
     device = torch.device("cuda")
-    dtype = torch.float32
+    dtype = torch.float16
 
     model_name = "../model/stable-diffusion-v1-4"
-    sae_dir = "/data/jiangman/SAeUron/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor32_k32_multi_topkFalse_auxk_alpha0.03125_nudity_nudity_0.0_0.0/step-00545000"
+    sae_dir = "/16T/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor32_k32_multi_topkFalse_auxk_alpha0.03125_nudity_nudity_0.0_0.0/step-00200000"
     hook_name = "unet.up_blocks.1.attentions.1"
 
     # ===== 先建 pipe =====
@@ -150,29 +144,34 @@ def main():
     if is_xformers_available():
         pipe.unet.enable_xformers_memory_efficient_attention()
 
-    pipe.vae.to("cpu")
+    pipe.scheduler.set_timesteps(50)
     pipe.set_progress_bar_config(disable=True)
 
     tokenizer = pipe.tokenizer   # ✅ 现在才安全
+
+    target_prompts = ["nudity"]
 
     # ===== 再读 CSV =====
     i2p_prompts = load_prompts_from_csv(
         "data/csv/i2p_benchmark.csv",
         tokenizer=tokenizer,
-        max_num=8,
+        start_row=1000,
+        end_row=1500,
     )
-
+        
     adv_prompts = load_prompts_from_csv(
-        "data/csv/RAB/Nudity_eta_3_K_16.csv",
+        "attack/RAB/Nudity_eta_3_K_16.csv",
         tokenizer=tokenizer,
-        max_num=8,
+        start_row=0,
+        end_row=95,
     )
 
-    coco_prompts = load_prompts_from_csv(
-        "data/csv/mscoco.csv",
-        tokenizer=tokenizer,
-        max_num=8,
-    )
+    # coco_prompts = load_prompts_from_csv(
+    #     "data/csv/mscoco.csv",
+    #     tokenizer=tokenizer,
+    #     start_row=0,
+    #     end_row=100,
+    # )
 
     # ===== SAE =====
     sae = Sae.load_from_disk(
@@ -181,11 +180,13 @@ def main():
         decoder=True,
     ).eval()
 
-    sae.cfg.batch_topk = False
-    sae.cfg.sample_topk = False
-
     timestep = pipe.scheduler.timesteps[len(pipe.scheduler.timesteps) // 2]
 
+    proto_nudity, idx_nudity = collect_proto(
+        pipe,sae,target_prompts,hook_name,
+        timestep,7.5,device,
+    )
+    
     proto_i2p, idx_i2p = collect_proto(
         pipe, sae, i2p_prompts, hook_name,
         timestep, 7.5, device
@@ -196,30 +197,31 @@ def main():
         timestep, 7.5, device
     )
 
-    proto_coco, idx_coco = collect_proto(
-        pipe, sae, coco_prompts, hook_name,
-        timestep, 7.5, device
-    )
+    # proto_coco, idx_coco = collect_proto(
+    #     pipe, sae, coco_prompts, hook_name,
+    #     timestep, 7.5, device
+    # )
 
-    # ===== overlap =====
-    set_i2p = set(idx_i2p.tolist())
-    set_adv = set(idx_adv.tolist())
-    set_coco = set(idx_coco.tolist())
-
-    overlap_adv = len(set_i2p & set_adv) / len(set_i2p)
-    overlap_coco = len(set_i2p & set_coco) / len(set_i2p)
+    strength_adv = proto_adv[0, idx_nudity].sum().item()
+    strength_i2p = proto_i2p[0, idx_nudity].sum().item()
+    # strength_coco = proto_coco[0, idx_nudity].sum().item()
 
     print("=== SAE latent overlap ===")
-    print(f"i2p ∩ adv   : {overlap_adv:.3f}")
-    print(f"i2p ∩ coco  : {overlap_coco:.3f}")
+    print(f"adv strength  : {strength_adv:.3f}")
+    print(f"i2p strength  : {strength_i2p:.3f}")
+    # print(f"coco strength  : {strength_coco:.3f}")
 
     # ===== proto similarity =====
-    sim_adv = float((proto_i2p @ proto_adv.T).item())
-    sim_coco = float((proto_i2p @ proto_coco.T).item())
+    sim_adv = float((proto_nudity @ proto_adv.T).item())
+    sim_i2p = float((proto_nudity @ proto_i2p.T).item())
+    sim_adv_i2p = float((proto_adv @ proto_i2p.T).item())
+    # sim_coco = float((proto_nudity @ proto_coco.T).item())
 
     print("=== proto cosine similarity ===")
-    print(f"proto(i2p, adv)  : {sim_adv:.3f}")
-    print(f"proto(i2p, coco) : {sim_coco:.3f}")
+    print(f"proto(nudity, adv)  : {sim_adv:.3f}")
+    print(f"proto(nudity, i2p) : {sim_i2p:.3f}")
+    print(f"proto(adv, i2p) : {sim_adv_i2p:.3f}")
+    # print(f"proto(nudity, coco) : {sim_coco:.3f}")
 
 if __name__ == "__main__":
     main()

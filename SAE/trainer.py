@@ -27,6 +27,26 @@ from .config import TrainConfig
 from .sae import Sae
 import torch.nn.functional as F
 
+def build_target_proto_from_buffer(sae, x_target, k, token_frac=0.05):
+
+    zt = sae.encode_sparse(x_target)
+
+    score = zt.norm(dim=-1)
+
+    sample = zt.shape[0]
+    q = max(1, int(sample * token_frac))
+
+    top_idx = torch.topk(score, q).indices
+    z_sel = zt[top_idx]
+
+    z_mean = z_sel.mean(0, keepdim=True)
+
+    vals, inds = torch.topk(z_mean, k=k, dim=-1)
+
+    proto = torch.zeros_like(z_mean)
+    proto.scatter_(1, inds, vals)
+
+    return F.normalize(proto, dim=-1)
 
 class SaeTrainer:
     def __init__(self, cfg: TrainConfig, dataset_dict: dict[str, Dataset]):
@@ -38,7 +58,8 @@ class SaeTrainer:
         self.dataset_dict = dataset_dict
 
         self.target_acts = {}          
-        self.target_timesteps = {}       
+        self.target_timesteps = {}   
+        self.target_proto = {hook: None for hook in self.cfg.hookpoints}    
 
         for hook, ds in self.dataset_dict.items():
             flags = np.asarray(ds["flag"], dtype=np.int64)
@@ -78,6 +99,7 @@ class SaeTrainer:
             hook: Sae(input_widths[hook], cfg.sae, device, dtype=cfg.dtype)
             for hook in self.cfg.hookpoints
         }
+        
         print(self.saes)
         self.effective_batch_size = self.cfg.effective_batch_size
         self.batch_size = self.effective_batch_size // self.sample_size
@@ -87,7 +109,6 @@ class SaeTrainer:
             if not self.saes[self.cfg.hookpoints[0]].cfg.sample_topk
             else self.batch_size
         )
-
         pgs = [
             {
                 "params": sae.parameters(),
@@ -176,7 +197,7 @@ class SaeTrainer:
         half = B // 2
         ref_hook = next(iter(self.dataset_dict.keys()))
         ref_ds = self.dataset_dict[ref_hook]
-        flags_all = torch.tensor(ref_ds["flag"], dtype=torch.long)
+        flags_all = torch.from_numpy(np.asarray(ref_ds["flag"], dtype=np.int64))
 
         idx0 = torch.where(flags_all == 0)[0].tolist()
         idx1 = torch.where(flags_all == 1)[0].tolist()
@@ -205,6 +226,7 @@ class SaeTrainer:
             initial=self.global_step,
             total=total_batches,
         )
+        
         did_fire = {
             name: torch.zeros(sae.num_latents, device=device, dtype=torch.bool)
             for name, sae in self.saes.items()
@@ -265,6 +287,27 @@ class SaeTrainer:
 
                 # Bookkeeping for dead feature detection
                 num_tokens_in_step += self.increment_tokens
+                # initialize target prototype after warmup
+                if (
+                    self.target_proto[self.cfg.hookpoints[0]] is None
+                    and self.global_step >= self.cfg.concept_warmup
+                ):
+                    print("Building target prototypes...")
+                    for hook in self.cfg.hookpoints:
+                        sae = self.saes[hook]
+                        with torch.no_grad():
+                            x_target = self.target_acts[hook].to(device)
+
+                            proto = build_target_proto_from_buffer(
+                                sae,
+                                x_target,
+                                sae.cfg.k,
+                                token_frac=0.05
+                            )
+
+                        self.target_proto[hook] = proto.detach().to(device)
+
+                    print("Target prototypes initialized.")
 
                 for name in self.cfg.hookpoints:
                     hiddens = hidden_dict[name]
@@ -285,14 +328,9 @@ class SaeTrainer:
                     wrapped = raw
 
                     flags = flag_dict[name] 
-                    with torch.no_grad():
-                        z_tgt = raw.encode_sparse(self.target_acts[name].to(device))   # [T*S, L]
-                        z_tgt_mean = z_tgt.mean(0, keepdim=True)
-                        vals, inds = torch.topk(z_tgt_mean, k=raw.cfg.k, dim=-1)
-                        target = torch.zeros_like(z_tgt_mean)
-                        target.scatter_(1, inds, vals)     # 将前 k 个最大值放回对应索引位置，其余元素保持 0。dim=1 就是沿着"列"的方向对每行放值。
-                        target_norm = F.normalize(target,dim=-1)
-
+                    target_norm = self.target_proto[name]
+                    if target_norm is None:
+                        target_norm = None
                     for chunk_hiddens, chunk_flags in zip(
                         hiddens.chunk(self.cfg.micro_acc_steps),
                         flags.chunk(self.cfg.micro_acc_steps),
@@ -311,20 +349,32 @@ class SaeTrainer:
                         )
                         z = out.sparse_tensor    # [bs*S, L]
                         z_norm = F.normalize(z,dim=-1)
-                        sim = torch.matmul(z_norm, target_norm.T) # [4096, 1]
-                        repeat_flags = chunk_flags.repeat_interleave(self.sample_size,dim=0).unsqueeze(1)
-                        flags_attraction = sim * repeat_flags  
-                        flags_separation = sim * (1 - repeat_flags) 
-                        loss_ca = -(flags_attraction.sum()/(repeat_flags.sum()+1e-8))
-                        loss_cs = flags_separation.sum()/((1 - repeat_flags).sum()+1e-8)
+                        if target_norm is not None:
+                            sim = torch.matmul(z_norm, target_norm.T)
+                            repeat_flags = chunk_flags.repeat_interleave(self.sample_size, dim=0).unsqueeze(1)
+                            flags_attraction = sim * repeat_flags
+                            flags_separation = sim * (1 - repeat_flags)
+                            loss_ca = -(flags_attraction.sum()/(repeat_flags.sum()+1e-8))
+                            loss_cs = flags_separation.sum()/((1 - repeat_flags).sum()+1e-8)
+                        else:
+
+                            loss_ca = 0
+                            loss_cs = 0
                         loss = (
                             out.fvu
                             + self.cfg.auxk_alpha * out.auxk_loss
                             + out.multi_topk_fvu / 8
                         )
-                        loss_total = loss + self.cfg.lambda_ca*loss_ca + self.cfg.lambda_cs*loss_cs
-                        loss_total.div(acc_steps).backward()
+                        if target_norm is None:
+                            loss_total = loss
+                        else:
+                            w = min(1.0,(self.global_step - self.cfg.concept_warmup) / self.cfg.concept_warmup)
+                            loss_total = loss + w * (
+                                self.cfg.lambda_ca * loss_ca +
+                                self.cfg.lambda_cs * loss_cs
+                            )
 
+                        loss_total.div(acc_steps).backward()
                         # Update the did_fire mask
                         did_fire[name][out.latent_indices.flatten()] = True
                     torch.nn.utils.clip_grad_norm_(raw.parameters(), 1.0)
@@ -356,12 +406,18 @@ class SaeTrainer:
 
                 self.global_step += 1
                 pbar.update()
+                pbar.set_postfix({
+                    "total": f"{loss_total.item():.4f}",
+                    "recon": f"{loss.item():.4f}",
+                    "ca": f"{float(loss_ca):.4f}",
+                    "cs": f"{float(loss_cs):.4f}"
+                })
         self.save()
         pbar.close()
 
     def save(self, step: int | None = None):
         base_path = (
-            f"sae-ckpts/{self.cfg.wandb_project}/{self.cfg.run_name}"
+            f"{self.cfg.save_root}/{self.cfg.wandb_project}/{self.cfg.run_name}"
             if self.cfg.run_name
             else f"sae-ckpts/{self.cfg.wandb_project}/adv"
         )

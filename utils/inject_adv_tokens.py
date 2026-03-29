@@ -1,11 +1,10 @@
-# inject_adv_tokens.py
 
 import torch
 from diffusers import StableDiffusionPipeline
 
 # ========= 可改路径 =========
 MODEL_PATH = "../model/stable-diffusion-v1-4"
-STE_CHECKPOINT = "/16T/jiangman/robust-concept-erasing/stereo_weights/nudity/ste_stage_model.pt"
+STE_CHECKPOINT = "/data/jiangman/robust-concept-erasing/stereo_weights/nudity/ste_stage_model.pt"
 DTYPE = torch.float16
 # ============================
 

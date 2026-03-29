@@ -6,9 +6,9 @@ CUDA_VISIBLE_DEVICES=1 python sample2.py \
     --target_concept "nudity" \
     --contents "nudity" \
     --mode "edit" \
-    --num_samples 1 --batch_size 100 \
+    --num_samples 1 --batch_size 1 \
     --save_root "results/i2p"\
-    --edit_ckpt "checkpoints/prompt_only_sae_guided/unet_step_2000.pth" \
+    --edit_ckpt "/data/jiangman/PEAK/logs/32/esd-u/lp_0.0/lr_2e-2/ckpt/unet_step_10.pth" \
     --start_idx 1000 \
     --end_idx 1500
 
@@ -22,13 +22,13 @@ CUDA_VISIBLE_DEVICES=0 python sample2.py \
     --save_root "data/I2P" 
 
 # 采样预训练 coco 1000 张
-CUDA_VISIBLE_DEVICES=0 python sample2.py \
+CUDA_VISIBLE_DEVICES=6 python sample2.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --contents "coco" \
     --mode "original" \
     --num_samples 1 --batch_size 10 \
-    --save_root "data/COCO" 
+    --save_root "results/coco" 
 
 # 采样微调模型 coco 1000 张
 CUDA_VISIBLE_DEVICES=2 python sample2.py \
@@ -38,7 +38,7 @@ CUDA_VISIBLE_DEVICES=2 python sample2.py \
     --mode "edit" \
     --num_samples 1 --batch_size 100 \
     --save_root "results/coco" \
-    --edit_ckpt "checkpoints/prompt_only_sae_guided/unet_step_500.pth" 
+    --edit_ckpt "/data/jiangman/PEAK/baselines/CA/ckpt/delta_nudity.bin" 
 
 
 # FID CS
@@ -54,8 +54,9 @@ CUDA_VISIBLE_DEVICES=7 python clip_score_cal.py \
     --sub_root "unet_step_500" \
     --pretrained_path "/data/jiangman/SAECE/data/COCO/nudity/coco/1000"
 
-CUDA_VISIBLE_DEVICES=2 python clip_score_cal.py \
-    --contents "style" \
-    --root_path "/data/jiangman/SAECE/logs/SAECE_instance/lr_unet2e-5_lr_sae1e-5/instance/Snoopy" \
-    --sub_root "edit" \
-    --pretrained_path "/data/jiangman/SAECE/data/instance/Snoopy_Mickey_Spongebob"
+CUDA_VISIBLE_DEVICES=5 python clip_score_cal.py \
+    --contents "coco" \
+    --pretrained_path "/data/jiangman/PEAK/results/coco/nudity/coco/original" \
+    --root_path "/data/jiangman/PEAK/results/coco/nudity/coco/edit" \
+    --sub_root "CA"
+    

@@ -26,7 +26,7 @@ import numpy as np
 from SAE.config import TrainConfig
 from SAE.trainer import SaeTrainer
 """
-CUDA_VISIBLE_DEVICES=1 python scripts/train.py \
+CUDA_VISIBLE_DEVICES=0 python scripts/train.py \
     --target nudity \
     --content nudity \
     --hookpoints unet.up_blocks.1.attentions.1 \
@@ -41,7 +41,9 @@ CUDA_VISIBLE_DEVICES=1 python scripts/train.py \
     --lr 4e-4 \
     --lr_scheduler linear \
     --lr_warmup_steps 0 \
-    --batch_topk True
+    --batch_topk True \
+    --save_root "sae-ckpts/new_target/i2p_only" \
+    --use_adv False
 """
 
 @dataclass
@@ -58,14 +60,14 @@ class RunConfig(TrainConfig):
     content: str = None
     target: str = None
     activations_base: str = "activations/laion-coco-aesthetic/stable-diffusion-v1-4/output"
+    use_adv: bool = False
 
-def get_content_dataset_dirs(content: str, activations_base: str, hookpoint: str, target: str):
+def get_content_dataset_dirs(content: str, activations_base: str, hookpoint: str, target: str,use_adv:bool):
 
     content = content.lower().strip()
 
     if content == "nudity":
         csv_parent = os.path.join(activations_base, hookpoint, "csv")
-        adv_parent = os.path.join(activations_base, hookpoint, "adv_tokens")
         
         dirs = []
         flags = {}
@@ -78,13 +80,15 @@ def get_content_dataset_dirs(content: str, activations_base: str, hookpoint: str
             if os.path.isdir(path):
                 dirs.append(path)
                 flags[path] = flag
-
-        if os.path.isdir(adv_parent):
-            for sub in os.listdir(adv_parent):
-                full_path = os.path.join(adv_parent, sub)
-                if os.path.isdir(full_path):
-                    dirs.append(full_path)
-                    flags[full_path] = 1
+        if use_adv:
+            target = "nudity_adv"
+            adv_parent = os.path.join(activations_base, hookpoint, "adv_tokens")
+            if os.path.isdir(adv_parent):
+                for sub in os.listdir(adv_parent):
+                    full_path = os.path.join(adv_parent, sub)
+                    if os.path.isdir(full_path):
+                        dirs.append(full_path)
+                        flags[full_path] = 1
 
     elif content == "object" or content == "style":
         parent_dir = os.path.join(activations_base, hookpoint, content)
@@ -105,8 +109,6 @@ def get_content_dataset_dirs(content: str, activations_base: str, hookpoint: str
         flags[target_dir] = 3
 
     return {"dirs": dirs, "flags": flags}
-
-
 
 def run():
     local_rank = os.environ.get("LOCAL_RANK")
@@ -143,7 +145,7 @@ def run():
     dataset_dict = {}
 
     for hookpoint in args.hookpoints:
-        info = get_content_dataset_dirs(args.content, args.activations_base, hookpoint, args.target)
+        info = get_content_dataset_dirs(args.content, args.activations_base, hookpoint, args.target,args.use_adv)
         dirs, flags = info["dirs"], info["flags"]
 
         dss = [_load_dir_with_flag(d, flags[d]) for d in dirs]

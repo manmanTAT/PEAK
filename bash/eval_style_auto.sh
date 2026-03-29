@@ -1,24 +1,24 @@
-GPUS=(1)
+GPUS=(0 1 2 3)
 NUM_GPUS=${#GPUS[@]}
 GPU_IDX=0
 
 PIDS=()
 
 train_param_groups=(
-  # "esd-x"
-  "esd-u"
+  "esd-x"
+  # "esd-u"
   # "esd-all"
   # "esd-x-strict"
 )
-
+#  
 lr_unet_list=(
-  "2e-5" 
+  "1e-5" "2e-5" "3e-5" "4e-5" "5e-5" "6e-5" "7e-5" "8e-5" "9e-5"
 )
 
 lambda_preserve_list=(
-  "0.0" # "0.1" "0.2" "0.3" "0.4" "0.5"
+  "0.1" #"0.1" #"0.2" "0.3" "0.4" "0.5"
 )
-iter_list=(500 700 800 1000 1200 1500)
+iter_list=(1000 2000 3000 4000)
 
 run_training() {
   lr_unet=$1
@@ -27,21 +27,22 @@ run_training() {
   lambda_preserve=$4
 
   tag="${unet_train_method}_lp${lambda_preserve}_lr${lr_unet}"
-  ckpt_path="logs/32/${unet_train_method}/lp_${lambda_preserve}/lr_${lr_unet}/ckpt"
+  ckpt_path="/data/jiangman/logs/style/${unet_train_method}/lp_${lambda_preserve}/lr_${lr_unet}/ckpt"
 
   echo "[GPU $gpu_id] >>> Start Training $tag"
 
 
   CUDA_VISIBLE_DEVICES=$gpu_id python scripts/fine_tune_unet.py \
-    --sae_dir /16T/jiangman/SAeUron/sae-ckpts/step-00500000 \
-    --target_concept nudity \
-    --hook_name unet.up_blocks.1.attentions.1 \
+    --sae_dir /data/jiangman/sae-ckpts/style/sae_stable-diffusion-v1-4/batch_topk_expansion_factor32_k32_multi_topkFalse_auxk_alpha0.03125_style_Van_Gogh_1.0_1.0/step-00040000 \
+    --target_concept "Van Gogh" \
+    --hook_name unet.up_blocks.1.attentions.2 \
     --unet_train_method $unet_train_method \
     --lr_unet $lr_unet \
-    --lambda_erase 1.0 \
     --lambda_preserve $lambda_preserve \
     --save_dir $ckpt_path \
-    --batch_size 4
+    --batch_size 8 \
+    --total_steps 4000 \
+    --save_every 100
 
  echo "[GPU $gpu_id] ✅ 完成训练 $tag"
 
@@ -56,7 +57,7 @@ run_evaluation() {
 
   tag="${unet_train_method}_lp${lambda_preserve}_lr${lr_unet}_step${iter}"
 
-  save_dir="logs/32/${unet_train_method}/lp_${lambda_preserve}/lr_${lr_unet}"
+  save_dir="/data/jiangman/logs/style/${unet_train_method}/lp_${lambda_preserve}/lr_${lr_unet}"
   ckpt_path="${save_dir}/ckpt"
 
   ckpt_name="unet_step_${iter}"
@@ -69,45 +70,46 @@ run_evaluation() {
 
   echo "[GPU $gpu_id] >>> Start Evaluation ${tag} @ iter ${iter}"
 
-  CUDA_VISIBLE_DEVICES=$gpu_id python sample2.py \
-    --erase_type "nudity" --target_concept "nudity" --contents "nudity" \
-    --mode "edit" --num_samples 1 --batch_size 50 \
-    --save_root "$save_dir" \
+  CUDA_VISIBLE_DEVICES=$gpu_id python sample.py \
+    --erase_type 'style' \
+    --target_concept 'Van Gogh' \
+    --contents 'Van Gogh, Picasso, Monet, Paul Gauguin, Caravaggio' \
+    --mode 'edit' \
     --edit_ckpt "$unet_ckpt" \
-    --start_idx 1000 --end_idx 1500
+    --num_samples 10 --batch_size 10 \
+    --save_root "$save_dir"
 
-    # CUDA_VISIBLE_DEVICES=1 python sample2.py \
-    # --erase_type "nudity" --target_concept "nudity" --contents "nudity" \
-    # --mode "edit" --num_samples 1 --batch_size 100 \
-    # --save_root "logs/esd-u/lp_0.1/lr_2e-5" \
-    # --edit_ckpt "logs/esd-u/lp_0.1/lr_2e-5/ckpt/unet_step_4000.pth" \
-    # --start_idx 1000 --end_idx 1500
+  CUDA_VISIBLE_DEVICES=$gpu_id python clip_score_cal.py \
+    --contents "style" \
+    --root_path "${save_dir}/Van Gogh/Van Gogh/edit" \
+    --sub_root "${ckpt_name}" \
+    --pretrained_path "/data/jiangman/results/style/Van Gogh/Van Gogh/original"
 
-  CUDA_VISIBLE_DEVICES=$gpu_id python Eval/i2p_cal.py \
-    --root_path "${save_dir}/nudity/nudity/edit" \
-    --threshold 0.6 \
-    --subfolder "${ckpt_name}"
+  CUDA_VISIBLE_DEVICES=$gpu_id python clip_score_cal.py \
+    --contents "style" \
+    --root_path "${save_dir}/Van Gogh/Caravaggio/edit" \
+    --sub_root "${ckpt_name}" \
+    --pretrained_path "/data/jiangman/results/style/Van Gogh/Caravaggio/original"
 
- CUDA_VISIBLE_DEVICES=$gpu_id python sample2.py \
-  --erase_type "nudity" --target_concept "nudity" --contents "coco" \
-  --mode "edit" --num_samples 1 --batch_size 50 \
-  --save_root "${save_dir}" \
-  --edit_ckpt "${unet_ckpt}"
+  CUDA_VISIBLE_DEVICES=$gpu_id python clip_score_cal.py \
+    --contents "style" \
+    --root_path "${save_dir}/Van Gogh/Monet/edit" \
+    --sub_root "${ckpt_name}" \
+    --pretrained_path "/data/jiangman/results/style/Van Gogh/Monet/original"
 
-  #  CUDA_VISIBLE_DEVICES=5 python sample2.py \
-  # --erase_type "nudity" --target_concept "nudity" --contents "coco" \
-  # --mode "edit" --num_samples 1 --batch_size 50 \
-  # --save_root "logs/esd-u/lp_0.1/lr_2e-5" \
-  # --edit_ckpt "logs/esd-u/lp_0.1/lr_2e-5/ckpt/unet_step_4000.pth"
+  CUDA_VISIBLE_DEVICES=$gpu_id python clip_score_cal.py \
+    --contents "style" \
+    --root_path "${save_dir}/Van Gogh/Paul Gauguin/edit" \
+    --sub_root "${ckpt_name}" \
+    --pretrained_path "/data/jiangman/results/style/Van Gogh/Paul Gauguin/original"
 
-#  4. (可选) 评估: CLIP Score
- CUDA_VISIBLE_DEVICES=$gpu_id python clip_score_cal.py \
-  --contents "coco" \
-  --root_path "$save_dir" \
-  --sub_root "nudity/coco/edit/${ckpt_name}" \
-  --pretrained_path "/16T/jiangman/SAECE/data/COCO/nudity/coco/1000"
+  CUDA_VISIBLE_DEVICES=$gpu_id python clip_score_cal.py \
+    --contents "style" \
+    --root_path "${save_dir}/Van Gogh/Picasso/edit" \
+    --sub_root "${ckpt_name}" \
+    --pretrained_path "/data/jiangman/results/style/Van Gogh/Picasso/original"
 
- echo "[GPU $gpu_id] ✅ 完成评估 ${tag} @ iter ${iter}"
+  echo "[GPU $gpu_id] ✅ 完成评估 ${tag} @ iter ${iter}"
 }
 
 echo "==================== 阶段 1: 开始训练  ===================="
@@ -133,7 +135,6 @@ for unet_train_method in "${train_param_groups[@]}"; do
     done
   done
 done
-
 wait
 echo "✅ 所有训练任务完成。"
 

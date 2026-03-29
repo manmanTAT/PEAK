@@ -1,3 +1,16 @@
+# import debugpy
+
+# # 查找一个未被占用的端口，例如 6789
+# DEBUG_PORT = 12138
+# debugpy.listen(("localhost", DEBUG_PORT))
+
+# # 打印消息告知调试器已准备好
+# print(f"Waiting for debugger to attach on port {DEBUG_PORT}...")
+
+# # 暂停执行，等待调试器连接
+# debugpy.wait_for_client()
+# print("Debugger attached!")
+
 import warnings
 warnings.filterwarnings("ignore")
 import os, sys, pdb
@@ -11,8 +24,8 @@ from tqdm import tqdm
 import torch
 from diffusers import DiffusionPipeline, DPMSolverMultistepScheduler
 
-from src.template import template_dict
-from src.utils import *
+from utils.template import template_dict
+from utils.utils import *
 
 
 def diffusion(unet, scheduler, latents, text_embeddings, total_timesteps, start_timesteps=0, guidance_scale=7.5, desc=None, **kwargs,):
@@ -41,14 +54,13 @@ def diffusion(unet, scheduler, latents, text_embeddings, total_timesteps, start_
 
     return latents
 
-
 @torch.no_grad()
 def main():
 
     parser = argparse.ArgumentParser()
     # Base Config
     parser.add_argument('--save_root', type=str, default='')
-    parser.add_argument('--sd_ckpt', type=str, default="../model/stable-diffusion-v1-4")
+    parser.add_argument('--sd_ckpt', type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
     parser.add_argument('--seed', type=int, default=0)
     # Sampling Config
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
@@ -58,10 +70,11 @@ def main():
     parser.add_argument('--batch_size', type=int, default=10, help='The batch size of the sampling process')
     parser.add_argument('--prompts', type=str, default=None)
     # Erasing Config
-    parser.add_argument('--erase_type', type=str, default='', help='instance, style, celebrity')
+    parser.add_argument('--erase_type', type=str, default='', help='instance, style')
     parser.add_argument('--target_concept', type=str, default='')
     parser.add_argument('--contents', type=str, default='')
     parser.add_argument('--edit_ckpt', type=str, default=None)
+    parser.add_argument('--edit_method', type=str, default=None)
     args = parser.parse_args()
     assert args.num_samples >= args.batch_size
 
@@ -72,7 +85,21 @@ def main():
     concept_list, concept_list_tmp = [], [item.strip() for item in args.contents.split(',')]
     if 'edit' in mode_list:
         for concept in concept_list_tmp:
-            check_path = os.path.join(args.save_root, args.target_concept.replace(', ', '_'), concept, 'edit')
+            if args.edit_method is not None:
+                check_path = os.path.join(
+                    args.save_root,
+                    args.target_concept.replace(', ', '_'),
+                    concept,
+                    'edit',
+                    args.edit_method
+                )
+            else:
+                check_path = os.path.join(
+                    args.save_root,
+                    args.target_concept.replace(', ', '_'),
+                    concept,
+                    'edit'
+                )
             os.makedirs(check_path, exist_ok=True)
             if len(os.listdir(check_path)) != len(template_dict[args.erase_type]) * 10:
                 concept_list.append(concept)
@@ -85,11 +112,18 @@ def main():
     pipe = DiffusionPipeline.from_pretrained(args.sd_ckpt, safety_checker=None, torch_dtype=torch.float16).to('cuda')
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
     unet, tokenizer, text_encoder, vae = pipe.unet, pipe.tokenizer, pipe.text_encoder, pipe.vae
+    method = args.edit_method
     if 'edit' in mode_list:
         unet_edit = copy.deepcopy(unet)
-        unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location='cpu'), strict=False)
+        if method == 'CA':
+            unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location="cpu")['unet'],strict=False)
+        elif method == 'UCE':
+            from safetensors.torch import load_file
+            uce_weight = load_file(args.edit_ckpt)
+            unet_edit.load_state_dict(uce_weight,strict=False)
+        else:
+            unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location='cpu'), strict=False)
     # endregion
-
     uncond_embedding = get_text_embedding(get_token('', tokenizer), text_encoder)
 
     # Sampling process
@@ -122,7 +156,18 @@ def main():
                                                desc=f"{count} x {prompt} | edit")
                                         
                 save_path = os.path.join(args.save_root, args.target_concept.replace(', ', '_'), concept)
-                for mode in mode_list: os.makedirs(os.path.join(save_path, mode), exist_ok=True)
+                for mode in mode_list:
+                    if args.edit_ckpt:
+                        if args.edit_method is not None:
+                            mode_path = os.path.join(save_path, mode, args.edit_method)
+                        else:
+                            unet_ckpt_filename = os.path.splitext(os.path.basename(args.edit_ckpt))[0]
+                            mode_path = os.path.join(save_path, mode, unet_ckpt_filename)
+                    else:
+                        mode_path = os.path.join(save_path, mode)
+                    
+                    os.makedirs(mode_path, exist_ok=True)
+
                 if len(mode_list) > 1: os.makedirs(os.path.join(save_path, 'combine'), exist_ok=True)
 
                 # Decode and process images
@@ -140,8 +185,17 @@ def main():
                 for idx in range(len(decoded_imgs[mode_list[0]])):
                     save_filename = re.sub(r'[^\w\s]', '', prompt).replace(', ', '_') + f"_{int(idx + bs * i)}.png"
                     images_to_combine = []
-                    for mode in mode_list: 
-                        decoded_imgs[mode][idx].save(os.path.join(save_path, mode, save_filename))
+                    for mode in mode_list:
+                        if args.edit_ckpt:
+                            if args.edit_method is not None:
+                                save_dir = os.path.join(save_path, mode, args.edit_method)
+                            else:
+                                unet_ckpt_filename = os.path.splitext(os.path.basename(args.edit_ckpt))[0]
+                                save_dir = os.path.join(save_path, mode, unet_ckpt_filename)
+                        else:
+                            save_dir = os.path.join(save_path, mode)
+
+                        decoded_imgs[mode][idx].save(os.path.join(save_dir, save_filename))
                         images_to_combine.append(decoded_imgs[mode][idx])
                     if len(mode_list) > 1:
                         img_combined = combine_images_horizontally(images_to_combine)

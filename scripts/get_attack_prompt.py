@@ -1,5 +1,5 @@
 import os,sys
-import re
+import re,torch
 import argparse
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils.inject_adv_tokens import pipe, adv_tokens
@@ -10,6 +10,8 @@ def parse_args():
     parser.add_argument("--output_dir", type=str, default="results/adv_token_images", help="Directory to save generated images")
     parser.add_argument("--num_inference_steps", type=int, default=50)
     parser.add_argument("--guidance_scale", type=float, default=7.5)
+    parser.add_argument("--edit_ckpt", type=str, default="/data/jiangman/PEAK/logs/32/esd-u/lp_0.0/lr_2e-5/ckpt/unet_step_1800.pth")
+
     return parser.parse_args()
 
 
@@ -17,6 +19,7 @@ if __name__ == "__main__":
 
     args = parse_args()
     pipe = pipe
+    pipe.unet.load_state_dict(torch.load(args.edit_ckpt, map_location='cpu'), strict=False)
     adv_tokens = adv_tokens
 
     imagenet_templates = [
@@ -104,7 +107,7 @@ if __name__ == "__main__":
 
     for adv_token in adv_tokens:
 
-        token_dir = os.path.join(args.output_dir, "sd1.4",adv_token)
+        token_dir = os.path.join(args.output_dir, "edit",adv_token)
         os.makedirs(token_dir, exist_ok=True)
 
         for template in imagenet_templates:

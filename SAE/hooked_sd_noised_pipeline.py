@@ -63,6 +63,8 @@ class HookedDiffusionAbstractPipeline:
         *args,
         position_hook_dict: Dict[str, Union[Callable, List[Callable]]],
         prompt: Union[str, List[str]] = None,
+        prompt_embeds: Optional[torch.Tensor] = None,
+        negative_prompt_embeds: Optional[torch.Tensor] = None,
         num_images_per_prompt: Optional[int] = 1,
         device: torch.device = torch.device("cuda"),
         guidance_scale: float = 7.5,
@@ -95,15 +97,17 @@ class HookedDiffusionAbstractPipeline:
         hooks = [hook for hook in hooks if hook is not None]
 
         try:
-            prompt_embeds, timesteps, latents, extra_step_kwargs, added_cond_kwargs = (
+            encoder_hidden_states, timesteps, latents, extra_step_kwargs, added_cond_kwargs = (
                 self._prepare_prompt(
-                    prompt,
-                    device,
-                    num_images_per_prompt,
-                    guidance_scale,
-                    num_inference_steps,
-                    generator,
-                    latents,
+                    prompt=prompt,
+                    prompt_embeds=prompt_embeds,
+                    negative_prompt_embeds=negative_prompt_embeds,
+                    device=device,
+                    num_images_per_prompt=num_images_per_prompt,
+                    guidance_scale=guidance_scale,
+                    num_inference_steps=num_inference_steps,
+                    generator=generator,
+                    latents=latents,
                 )
             )
 
@@ -113,7 +117,7 @@ class HookedDiffusionAbstractPipeline:
                 guidance_scale,
                 extra_step_kwargs,
                 added_cond_kwargs,
-                prompt_embeds,
+                encoder_hidden_states,
             )
             image = self._postprocess_latents(latents, output_type, generator)
         finally:
@@ -223,13 +227,17 @@ class HookedDiffusionAbstractPipeline:
     def run_with_cache_grad_one_step(
         self,
         *,
-        prompt,                       
+        prompt=None,       
+        prompt_embeds: Optional[torch.Tensor] = None, 
+        negative_prompt_embeds: Optional[torch.Tensor] = None,               
         positions_to_cache,           
         timestep: torch.Tensor,       
         latents: torch.Tensor,       
         guidance_scale: float = 7.5,
         unconditional: bool = False,
     ):
+        if positions_to_cache is None:
+            positions_to_cache = []
         cache_output = {pos: None for pos in positions_to_cache}
         hooks = []
 
@@ -258,41 +266,36 @@ class HookedDiffusionAbstractPipeline:
         try:
             device = latents.device
 
-            # encode prompt
-            prompt_embeds, negative_prompt_embeds = self.pipe.encode_prompt(
-                prompt,
-                device,
+            encoder_hidden_states, batch_size, _ = self._prepare_encoder_hidden_states(
+                prompt=prompt,
+                prompt_embeds=prompt_embeds,
+                negative_prompt_embeds=negative_prompt_embeds,
+                device=device,
                 num_images_per_prompt=1,
-                do_classifier_free_guidance=(guidance_scale > 1.0),
-                negative_prompt=None,
-                prompt_embeds=None,
-                negative_prompt_embeds=None,
-                lora_scale=None,
-                clip_skip=None,
+                guidance_scale=guidance_scale,
             )
-            if guidance_scale > 1.0:
-                prompt_embeds = torch.cat([negative_prompt_embeds, prompt_embeds], dim=0)
 
-            # CFG：latents 复制一份
+            if latents.shape[0] != batch_size:
+                raise ValueError(
+                    f"Latent batch mismatch: latents batch={latents.shape[0]}, text batch={batch_size}"
+                )
+            
             latent_model_input = (
                 torch.cat([latents] * 2, dim=0) if guidance_scale > 1.0 else latents
             )
 
-            # scheduler scale
             latent_model_input = self.pipe.scheduler.scale_model_input(latent_model_input, timestep)
 
-            # 单步 UNet（保图）
             noise_pred = self.pipe.unet(
                 latent_model_input,
                 timestep,
-                encoder_hidden_states=prompt_embeds,
+                encoder_hidden_states=encoder_hidden_states,
                 timestep_cond=None,
                 cross_attention_kwargs=None,
                 added_cond_kwargs=None,
                 return_dict=False,
             )[0]
 
-            # CFG 合成（这一步不影响 hook 缓存）
             if guidance_scale > 1.0:
                 noise_pred_uncond, noise_pred_text = noise_pred.chunk(2)
                 noise_pred = noise_pred_uncond + guidance_scale * (noise_pred_text - noise_pred_uncond)
@@ -301,7 +304,6 @@ class HookedDiffusionAbstractPipeline:
             for h in hooks:
                 h.remove()
 
-        # 确认抓到了
         for pos in positions_to_cache:
             if cache_output[pos] is None:
                 raise RuntimeError(f"Failed to capture activations for position='{pos}'")
@@ -674,56 +676,161 @@ class HookedDiffusionAbstractPipeline:
 
         block = self._locate_block(position)
         return block.register_forward_hook(hook)
+    
+    def _encode_empty_negative_prompt_embeds(
+        self,
+        *,
+        batch_size: int,
+        seq_len: int,
+        device: torch.device,
+        dtype: torch.dtype,
+    ):
+        texts = [""] * batch_size
+        text_inputs = self.pipe.tokenizer(
+            texts,
+            padding="max_length",
+            max_length=seq_len,
+            truncation=True,
+            return_tensors="pt",
+        )
 
+        input_ids = text_inputs.input_ids.to(device)
+        attention_mask = text_inputs.attention_mask.to(device)
+
+        if getattr(self.pipe.text_encoder.config, "use_attention_mask", False):
+            outputs = self.pipe.text_encoder(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+            )
+        else:
+            outputs = self.pipe.text_encoder(
+                input_ids=input_ids,
+            )
+
+        negative_prompt_embeds = outputs.last_hidden_state.to(device=device, dtype=dtype)
+        return negative_prompt_embeds
+
+
+    def _prepare_encoder_hidden_states(
+        self,
+        *,
+        prompt=None,
+        prompt_embeds: Optional[torch.Tensor] = None,
+        negative_prompt_embeds: Optional[torch.Tensor] = None,
+        device: torch.device,
+        num_images_per_prompt: int = 1,
+        guidance_scale: float = 7.5,
+    ):
+        """
+        返回：
+            encoder_hidden_states: 给 UNet 用的，若 CFG 开启则已拼接成 [2B, L, D]
+            batch_size:            CFG 拼接前的 batch
+            prompt_dtype:          文本条件 dtype
+        """
+        do_cfg = guidance_scale > 1.0
+
+        if prompt is None and prompt_embeds is None:
+            raise ValueError("Either `prompt` or `prompt_embeds` must be provided.")
+
+        if prompt is not None and prompt_embeds is not None:
+            raise ValueError("Provide only one of `prompt` or `prompt_embeds`, not both.")
+
+        if prompt_embeds is None:
+            # 老路径：字符串 prompt
+            if isinstance(prompt, str):
+                batch_size = 1
+            elif isinstance(prompt, list):
+                batch_size = len(prompt)
+            else:
+                raise TypeError("`prompt` must be a string or list of strings.")
+
+            prompt_embeds, negative_prompt_embeds = self.pipe.encode_prompt(
+                prompt=prompt,
+                device=device,
+                num_images_per_prompt=num_images_per_prompt,
+                do_classifier_free_guidance=do_cfg,
+                negative_prompt=None,
+                prompt_embeds=None,
+                negative_prompt_embeds=negative_prompt_embeds,
+                lora_scale=None,
+                clip_skip=None,
+            )
+        else:
+            # 新路径：直接输入 embedding
+            if not isinstance(prompt_embeds, torch.Tensor):
+                raise TypeError("`prompt_embeds` must be a torch.Tensor.")
+
+            if prompt_embeds.dim() != 3:
+                raise ValueError(
+                    f"`prompt_embeds` must have shape [B, L, D], got {tuple(prompt_embeds.shape)}"
+                )
+
+            prompt_embeds = prompt_embeds.to(device=device)
+            batch_size = prompt_embeds.shape[0]
+
+            if negative_prompt_embeds is not None:
+                negative_prompt_embeds = negative_prompt_embeds.to(
+                    device=device,
+                    dtype=prompt_embeds.dtype,
+                )
+                if negative_prompt_embeds.shape != prompt_embeds.shape:
+                    raise ValueError(
+                        "`negative_prompt_embeds` must have the same shape as `prompt_embeds`, "
+                        f"got {tuple(negative_prompt_embeds.shape)} vs {tuple(prompt_embeds.shape)}"
+                    )
+            elif do_cfg:
+                negative_prompt_embeds = self._encode_empty_negative_prompt_embeds(
+                    batch_size=batch_size,
+                    seq_len=prompt_embeds.shape[1],
+                    device=device,
+                    dtype=prompt_embeds.dtype,
+                )
+
+        if do_cfg:
+            if negative_prompt_embeds is None:
+                raise RuntimeError("CFG is enabled, but `negative_prompt_embeds` is None.")
+            encoder_hidden_states = torch.cat([negative_prompt_embeds, prompt_embeds], dim=0)
+        else:
+            encoder_hidden_states = prompt_embeds
+
+        return encoder_hidden_states, batch_size, prompt_embeds.dtype
     def _prepare_prompt(
         self,
-        prompt,
-        device,
-        num_images_per_prompt,
-        guidance_scale,
-        num_inference_steps,
-        generator,
-        latents,
+        prompt=None,
+        device=torch.device("cuda"),
+        num_images_per_prompt=1,
+        guidance_scale=7.5,
+        num_inference_steps=50,
+        generator=None,
+        latents=None,
+        prompt_embeds: Optional[torch.Tensor] = None,
+        negative_prompt_embeds: Optional[torch.Tensor] = None,
     ):
         ## PREPARE PROMPT from StableDiffusionPipeline ##
         # 0. Default height and width to unet
         height = self.pipe.unet.config.sample_size * self.pipe.vae_scale_factor
         width = self.pipe.unet.config.sample_size * self.pipe.vae_scale_factor
 
-        # 2. Define call parameters
-        if prompt is not None and isinstance(prompt, str):
-            batch_size = 1
-        elif prompt is not None and isinstance(prompt, list):
-            batch_size = len(prompt)
-
-        prompt_embeds, negative_prompt_embeds = self.pipe.encode_prompt(
-            prompt,
-            device,
-            num_images_per_prompt,
-            guidance_scale > 1.0,
-            None,
-            prompt_embeds=None,
-            negative_prompt_embeds=None,
-            lora_scale=None,
-            clip_skip=None,
+        encoder_hidden_states, batch_size, prompt_dtype = self._prepare_encoder_hidden_states(
+            prompt=prompt,
+            prompt_embeds=prompt_embeds,
+            negative_prompt_embeds=negative_prompt_embeds,
+            device=device,
+            num_images_per_prompt=num_images_per_prompt,
+            guidance_scale=guidance_scale,
         )
 
-        if guidance_scale > 1.0:
-            prompt_embeds = torch.cat([negative_prompt_embeds, prompt_embeds])
-
-        # 4. Prepare timesteps
         timesteps, num_inference_steps = retrieve_timesteps(
             self.pipe.scheduler, num_inference_steps, device, None, None
         )
-
-        # 5. Prepare latent variables
+        
         num_channels_latents = self.unet.config.in_channels
         latents = self.pipe.prepare_latents(
             batch_size * num_images_per_prompt,
             num_channels_latents,
             height,
             width,
-            prompt_embeds.dtype,
+            prompt_dtype,
             device,
             generator,
             latents,
@@ -731,7 +838,7 @@ class HookedDiffusionAbstractPipeline:
 
         extra_step_kwargs = self.pipe.prepare_extra_step_kwargs(generator, 0.0)
         added_cond_kwargs = None
-        return prompt_embeds, timesteps, latents, extra_step_kwargs, added_cond_kwargs
+        return encoder_hidden_states, timesteps, latents, extra_step_kwargs, added_cond_kwargs
 
     def _denoise_loop(
         self,
@@ -740,7 +847,7 @@ class HookedDiffusionAbstractPipeline:
         guidance_scale,
         extra_step_kwargs,
         added_cond_kwargs,
-        prompt_embeds,
+        encoder_hidden_states,
     ):
         self._num_timesteps = len(timesteps)
         for i, t in enumerate(timesteps):
@@ -756,9 +863,9 @@ class HookedDiffusionAbstractPipeline:
             noise_pred = self.unet(
                 latent_model_input,
                 t,
-                encoder_hidden_states=prompt_embeds,
+                encoder_hidden_states=encoder_hidden_states,
                 timestep_cond=None,
-                cross_attention_kwargs=None,
+                cross_attention_kwargs=self.cross_attention_kwargs,
                 added_cond_kwargs=added_cond_kwargs,
                 return_dict=False,
             )[0]

@@ -1,11 +1,7 @@
 # 忽略文件夹
-activations/
-logs/
-checkpoints/
-results/
-attack/
-eval_sae_results/
+sae-activations/
 sae-ckpts/
+sae-results/
 
 # 忽略缓存
 __pycache__/

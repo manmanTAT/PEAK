@@ -51,7 +51,8 @@ class HookedDiffusionAbstractPipeline:
         pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config)
         print("Using DDIM Scheduler")
         self.__dict__["pipe"] = pipe
-        self.use_hooked_scheduler = use_hooked_scheduler
+        self.__dict__["use_hooked_scheduler"] = use_hooked_scheduler
+        self.__dict__["cross_attention_kwargs"] = None
 
     @classmethod
     def from_pretrained(cls, *args, **kwargs):

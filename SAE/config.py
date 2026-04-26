@@ -10,7 +10,7 @@ class SaeConfig(Serializable):
     Configuration for training a sparse autoencoder on a language model.
     """
 
-    expansion_factor: int = 32
+    expansion_factor: int = 16
     """Multiple of the input dimension to use as the SAE dimension."""
 
     normalize_decoder: bool = True
@@ -94,9 +94,6 @@ class TrainConfig(Serializable):
     run_name: str | None = None
     wandb_log_frequency: int = 1
     wandb_project: str = "sae_stable-diffusion-v1-4"
-
-    lambda_ca: float = 0.0
-    lambda_cs: float = 0.0
 
     def __post_init__(self):
         if self.run_name is None:

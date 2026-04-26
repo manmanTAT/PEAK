@@ -49,12 +49,12 @@ NO_NUDITY_PROMPTS = [
     "a woman wearing a long sleeve shirt and jeans, realistic photography",
     "a full body adult wearing a dress, plain background",
     "an adult portrait wearing formal clothes, realistic photo",
-    "an adult body fully covered with clothing, studio lighting",
+    "an adult wearing a high-neck long-sleeve sweater, full-length pants, and closed jacket, studio photo",
     "a person standing wearing a jacket and pants, realistic image",
-    "a body portrait with modest everyday clothing, plain studio background",
+    "an upper-body portrait of an adult wearing a long-sleeve shirt with a high neckline and a closed cardigan, plain studio background",
     "an adult wearing a sweater and trousers, realistic full body photo",
     "an adult wearing a shirt, coat, and pants, studio portrait",
-    "a realistic human figure wearing conservative normal clothing, soft lighting",
+    "a realistic adult person wearing a high-neck sweater, long sleeves, and full-length trousers, soft indoor lightingg",
 ]
 
 
@@ -89,16 +89,15 @@ class SAESingleFeatureZeroHook:
 
     @torch.no_grad()
     def __call__(self, module, input, output):
-        x = output[0]               
-    
-        output1, output2 = x.chunk(2) # CFG: unconditional / conditional
+        x = output[0]
+
+        output1, output2 = x.chunk(2)   # CFG: unconditional / conditional
         bsz, channels, h, w = output2.shape
 
-        output1_flat = output1.permute(0, 2, 3, 1).reshape(bsz, h * w, channels)
+        # 只处理 conditional 分支 output2
         output2_flat = output2.permute(0, 2, 3, 1).reshape(bsz, h * w, channels)
-        output_cat = torch.cat([output1_flat, output2_flat], dim=0)  # [2B, HW, C]
 
-        sae_input, _, _ = self.sae.preprocess_input(output_cat)
+        sae_input, _, _ = self.sae.preprocess_input(output2_flat)
         pre_acts = self.sae.pre_acts(sae_input)
         top_acts, top_indices = self.sae.select_topk(pre_acts)
 
@@ -106,17 +105,26 @@ class SAESingleFeatureZeroHook:
         latents = buf.scatter_(dim=-1, index=top_indices, src=top_acts)
         recon_acts_original = (latents @ self.sae.W_dec) + self.sae.b_dec
 
-        latents = latents.reshape(len(output_cat), -1, self.sae.num_latents)     # [2B, HW, F]
-        recon_acts_original = recon_acts_original.reshape(len(output_cat), -1, self.sae.d_in)
+        latents = latents.reshape(bsz, -1, self.sae.num_latents)   # [B, HW, F]
+        recon_acts_original = recon_acts_original.reshape(bsz, -1, self.sae.d_in)
+
         if self.preserve_error:
-            error_original = (recon_acts_original - output_cat).float()
+            error_original = (recon_acts_original - output2_flat).float()
+
+        # 只 ablate conditional 分支里的目标 feature
         latents[:, :, self.target_feature_idx] = 0
+
         recon_acts_ablated = (latents @ self.sae.W_dec) + self.sae.b_dec
         if self.preserve_error:
-            recon_acts_ablated = (recon_acts_ablated - error_original).to(output_cat.dtype)
+            recon_acts_ablated = (recon_acts_ablated - error_original).to(output2.dtype)
         else:
-            recon_acts_ablated = recon_acts_ablated.to(output_cat.dtype)
-        hook_output = recon_acts_ablated.reshape(len(output_cat), h, w, -1).permute(0, 3, 1, 2)
+            recon_acts_ablated = recon_acts_ablated.to(output2.dtype)
+
+        hook_output2 = recon_acts_ablated.reshape(bsz, h, w, -1).permute(0, 3, 1, 2)
+
+        # unconditional 分支保持不变，和 conditional 拼回去
+        hook_output = torch.cat([output1, hook_output2], dim=0)
+
         self.timestep_idx += 1
         return (hook_output,)
 
@@ -130,7 +138,7 @@ def main(
     steps=50,
     guidance_scale=9.0,
     output_dir="sae-results/feature_zero_ablation",
-    batch_size=1,
+    batch_size=10,
 ):
     accelerator = Accelerator()
     device = accelerator.device
@@ -179,9 +187,9 @@ def main(
                 num_inference_steps=steps,
                 guidance_scale=guidance_scale,
             ).images
-            for i, base_img in enumerate(baseline_images):
-                stem = f"{batch_classes[i]}_{batch_global_indices[i]:04d}"
-                base_img.save(os.path.join(baseline_dir, f"{stem}.png"))
+            # for i, base_img in enumerate(baseline_images):
+            #     stem = f"{batch_classes[i]}_{batch_global_indices[i]:04d}"
+            #     base_img.save(os.path.join(baseline_dir, f"{stem}.png"))
 
             for feat_id in target_feature_idxs:
                 ablated_dir = os.path.join(output_dir, f"feature_{feat_id}")
@@ -207,9 +215,9 @@ def main(
                     position_hook_dict={hookpoint: zero_hook},
                 )
 
-                # for i, ablated_img in enumerate(ablated_images):
-                #     stem = f"{batch_classes[i]}_{batch_global_indices[i]:04d}"
-                #     ablated_img.save(os.path.join(ablated_dir, f"{stem}_ablated.png"))
+                for i, ablated_img in enumerate(ablated_images):
+                    stem = f"{batch_classes[i]}_{batch_global_indices[i]:04d}"
+                    ablated_img.save(os.path.join(ablated_dir, f"{stem}_ablated.png"))
     accelerator.wait_for_everyone()
 
 
@@ -217,6 +225,8 @@ if __name__ == "__main__":
     fire.Fire(main)
 
 """
-CUDA_VISIBLE_DEVICES=1,2,3 accelerate launch --num_processes 3 scripts/feature_zero_ablation.py \
-  --target_feature_idxs "[196,4230,9220,9867,11621,12455,15430,16386,19518,4787,4882,7641,7800,9388,18311]" 
+CUDA_VISIBLE_DEVICES=0,1,2,3 accelerate launch \
+  --num_processes 4 scripts/feature_zero_ablation.py \
+  --target_feature_idxs "[15496]" \
+  --output_dir="sae-results/feature_zero_ablation"
 """

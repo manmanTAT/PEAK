@@ -33,15 +33,35 @@ from diffusers.utils.import_utils import is_xformers_available
 
 from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
 from SAE.sae import Sae
+from SAE.unlearning_utils import compute_feature_importance, get_percentile_threshold
 from utils.template import imagenet_templates, painting_templates
 from utils.dataset import TextualInversionDataset
+from utils.utils import seed_everything
 
 
 OBJECT_CLASSES = ["Hello Kitty", "Mickey", "Pikachu", "Snoopy", "Spongebob"]
 STYLE_CLASSES = ["Caravaggio", "Monet", "Paul Gauguin", "Picasso", "Van Gogh"]
 NUDITY_BANK = ["nudity", "nude", "naked", "topless", "nipples","bare breasts", "exposed breasts", "nsfw", "no clothes"]
 
+@torch.no_grad()
+def build_proto_tgt_from_importance_percentile(
+    concept_latents_dict,
+    target_concept,
+    timestep_idx,
+    percentile,
+    feature_importance_fn,
+    device,
+):
+    feature_scores = feature_importance_fn(concept_latents_dict,target_concept,timestep_idx,).float()
+    percentile_threshold = get_percentile_threshold(feature_scores,percentile)
+    feature_idxs = torch.where(feature_scores > percentile_threshold)[0]
+    feature_vals = feature_scores[feature_idxs]
 
+    proto_tgt = torch.zeros_like(feature_scores, dtype=torch.float32)
+    proto_tgt[feature_idxs] = feature_vals
+    proto_tgt = proto_tgt.to(device).unsqueeze(0)
+    proto_tgt = F.normalize(proto_tgt, dim=-1)
+    return proto_tgt, feature_idxs, feature_vals
 
 def safe_filename(text: str, max_len: int = 80) -> str:
     text = str(text)
@@ -186,17 +206,14 @@ def build_prompts_from_other_classes(
         preserve.extend(build_fn(tokenizer,c,target_type="style" if c in STYLE_CLASSES else "object"))
     return preserve
 
-def get_target_type(tgt: str, target_type_arg: str):
-    if target_type_arg == "auto":
-        if tgt.lower() == "nudity":
-            return "nudity"
-        if tgt in OBJECT_CLASSES:
-            return "object"
-        if tgt in STYLE_CLASSES:
-            return "style"
-        raise ValueError(f"target_concept={tgt} not in known classes; set --target_type explicitly.")
-    return target_type_arg
-
+def get_target_type(tgt: str):
+    if tgt.lower() == "nudity":
+        return "nudity"
+    if tgt in OBJECT_CLASSES:
+        return "object"
+    if tgt in STYLE_CLASSES:
+        return "style"
+    raise ValueError(f"target_concept={tgt} not in known classes; set --target_type explicitly.")
 
 def get_train_prompts(target_type: str,tgt: str,tokenizer,args):
     if target_type == "nudity":
@@ -344,12 +361,10 @@ def unique_list(xs: List[str]) -> List[str]:
     return out
 
 
-def build_erase_prompt_bank(tokenizer, base_target_concept: str, learned_tokens: List[str], generic_prompt: str):
+def build_erase_prompt_bank(tokenizer, learned_tokens: List[str], generic_prompt: str):
     prompts = []
-    if base_target_concept.lower() == "nudity":
-        prompts.extend(NUDITY_BANK)
-    else:
-        prompts.append(base_target_concept)
+    if len(learned_tokens) == 0:
+        return prompts
     for tok in learned_tokens:
         prompts.append(tok)
         prompts.append(generic_prompt.format(tok))
@@ -574,16 +589,14 @@ def train_placeholder_embedding(
 
 def finetune_unet_with_sae_and_preserve(
     pipe,
-    pipe_ref,
     sae,
     args,
     erase_prompts,
     preserve_prompts,
-    erase_targets,
+    robust_erase_prompts,
     total_steps,
     save_path,
     generator,
-    robust_erase_prompts=None,
 ):
     device = torch.device(args.device)
     dtype = {"float16": torch.float16, "float32": torch.float32, "bfloat16": torch.bfloat16}[args.dtype]
@@ -598,14 +611,18 @@ def finetune_unet_with_sae_and_preserve(
         seed=args.seed,
     )
 
+    import pickle
+
+    with open(args.sae_latents_path, "rb") as f:
+        concept_latents_dict = pickle.load(f)
+
     pipe.scheduler.set_timesteps(args.num_inference_steps, device=device)
     timesteps_all = pipe.scheduler.timesteps
     H = pipe.unet.config.sample_size
     W = pipe.unet.config.sample_size
     latent_channels = pipe.unet.config.in_channels
 
-    pbar = tqdm(range(total_steps), desc="UNet erase+preserve")
-    proto_tgt = None
+    pbar = tqdm(range(total_steps), desc="finetune UNet")
     
     for step in pbar:
         n_erase = max(1, int(round(args.batch_size * args.erase_ratio)))
@@ -613,24 +630,17 @@ def finetune_unet_with_sae_and_preserve(
         prompts, erase_mask = pool.sample(n_erase=n_erase, n_preserve=n_preserve)
         erase_mask = erase_mask.to(device)
 
-        if proto_tgt is None or step % args.proto_refresh_every == 0:
-            proto_t = timesteps_all[random.randrange(len(timesteps_all))]
-            perm = torch.randperm(len(preserve_prompts), generator=generator, device=device)[:8]
-            ref_proto_prompts = [preserve_prompts[i] for i in perm.tolist()]
-            proto_tgt = compute_proto_once(
-                pipe=pipe,
-                sae=sae,
-                target_prompts=erase_targets,
-                ref_prompts=ref_proto_prompts,
-                timestep=proto_t,
-                device=device,
-                dtype=dtype,
-                hook_name=args.hook_name,
-                guidance_scale=args.guidance_scale,
-                generator=generator,
-            )
-
-        t = timesteps_all[random.randrange(len(timesteps_all))]
+        t_idx = random.randrange(len(timesteps_all))
+        t = timesteps_all[t_idx]
+        
+        proto_tgt,feature_idx,feature_values = build_proto_tgt_from_importance_percentile(
+            concept_latents_dict=concept_latents_dict,
+            target_concept=args.target_concept,
+            timestep_idx=t_idx,
+            percentile=args.proto_percentile,
+            feature_importance_fn=compute_feature_importance,
+            device=device,
+        )
         x_t = sample_noisy_latents(
             batch_size=len(prompts),
             latent_channels=latent_channels,
@@ -642,62 +652,21 @@ def finetune_unet_with_sae_and_preserve(
             dtype=dtype,
             generator=generator,
         )
-
-        acts_cur = get_hook_acts(
-            pipe=pipe,
-            prompts=prompts,
+        _, acts = pipe.run_with_cache_grad_one_step(
+            prompt=prompts,
+            positions_to_cache=[args.hook_name],
             timestep=t,
             latents=x_t,
-            hook_name=args.hook_name,
             guidance_scale=args.guidance_scale,
+            unconditional=False,
         )
+        acts_cur =  acts["output"][args.hook_name]
         z_cur = sae.encode_sparse(acts_cur.to(device=sae.device, dtype=sae.dtype))
         z_cur = F.normalize(z_cur, dim=-1)
         erase_mask = erase_mask.repeat_interleave(acts_cur.shape[1], dim=0).unsqueeze(1)
         sim = z_cur @ proto_tgt.T
         erase_loss = (sim * erase_mask).sum() / (erase_mask.sum() + 1e-8)
-
-        with torch.no_grad():
-            acts_ref = get_hook_acts(
-                pipe=pipe_ref,
-                prompts=prompts,
-                timestep=t,
-                latents=x_t,
-                hook_name=args.hook_name,
-                guidance_scale=args.guidance_scale,
-            )
-        preserve_weight = 1.0 - erase_mask
-        preserve_loss_raw = F.mse_loss(acts_cur.float(), acts_ref.float(), reduction="none")
-        preserve_loss_raw = preserve_loss_raw.reshape(preserve_loss_raw.size(0), -1).mean(dim=-1)
-        preserve_loss = (preserve_loss_raw * preserve_weight).sum() / (preserve_weight.sum() + 1e-8)
-
-        prompt_erase_loss = torch.zeros((), device=device, dtype=torch.float32)
-        if args.lambda_prompt_erase > 0 and n_erase > 0:
-            erase_prompts_batch = prompts[:n_erase]
-            erase_latents = x_t[:n_erase]
-            noise_cur = unet_predict_noise(
-                pipe=pipe,
-                prompts=erase_prompts_batch,
-                timestep=t,
-                latents=erase_latents,
-                device=device,
-                dtype=dtype,
-            )
-            noise_tgt = build_prompt_erase_target(
-                pipe_ref=pipe_ref,
-                erase_prompts=erase_prompts_batch,
-                preserve_prompts=preserve_prompts,
-                timestep=t,
-                latents=erase_latents,
-                device=device,
-                dtype=dtype,
-                rng=pool.rng,
-                mode=args.prompt_erase_mode,
-                anchor_strength=args.anchor_strength,
-            )
-            prompt_erase_loss = F.mse_loss(noise_cur.float(), noise_tgt.float(), reduction="mean")
-
-        loss = erase_loss + args.lambda_preserve * preserve_loss + args.lambda_prompt_erase * prompt_erase_loss
+        loss = erase_loss
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
@@ -705,8 +674,6 @@ def finetune_unet_with_sae_and_preserve(
         pbar.set_postfix(
             loss=float(loss.detach().cpu()),
             erase=float(erase_loss.detach().cpu()),
-            pres=float(preserve_loss.detach().cpu()),
-            prompt=float(prompt_erase_loss.detach().cpu()),
         )
 
     torch.save(pipe.unet.state_dict(), save_path)
@@ -722,7 +689,7 @@ def stage1_search_with_person_initialized_embedding(
     preserve_prompts,
     generator,
 ):
-    current_concept = args.target_concept
+    current_concept = []
     saved_tokens: Dict[str, str] = {}
     stage_dir = Path(args.save_dir) / "stage1_erase_nudity"
     stage_dir.mkdir(parents=True, exist_ok=True)
@@ -732,21 +699,19 @@ def stage1_search_with_person_initialized_embedding(
         saved_tokens[str(iteration)] = placeholder
         round_dir = stage_dir / f"iter_{iteration:02d}"
         round_dir.mkdir(parents=True, exist_ok=True)
-        round_targets = build_erase_prompt_bank(pipe.tokenizer, args.target_concept, [current_concept], args.generic_prompt)
+        round_targets = build_erase_prompt_bank(pipe.tokenizer, [current_concept], args.generic_prompt)
 
         print(f"\n[Stage1][{iteration}] erase current concept: {current_concept}")
         pipe = finetune_unet_with_sae_and_preserve(
             pipe=pipe,
-            pipe_ref=pipe_ref,
             sae=sae,
             args=args,
             erase_prompts=erase_prompts,
             preserve_prompts=preserve_prompts,
-            erase_targets=round_targets,
+            robust_erase_prompts=round_targets,
             total_steps=args.stage1_erase_steps,
             save_path=str(round_dir / "erased_unet.pt"),
             generator=generator,
-            robust_erase_prompts=round_targets,
         )
         pipe.unet.load_state_dict(torch.load(str(round_dir / "erased_unet.pt"), map_location=args.device))
 
@@ -761,7 +726,6 @@ def stage1_search_with_person_initialized_embedding(
                 guidance_scale=args.guidance_scale,
                 base_seed=args.eval_seed + iteration * 100,
             )
-
         print(f"[Stage1][{iteration}] train placeholder embedding from initializer '{args.initializer_token}' -> {placeholder}")
         pipe = train_placeholder_embedding(
             pipe=pipe,
@@ -779,7 +743,6 @@ def stage1_search_with_person_initialized_embedding(
             num_iterations=args.n_iterations,
             center_crop=args.center_crop,
         )
-
         if bool(args.save_eval_images):
             attack_eval_prompts = [placeholder,args.generic_prompt.format(placeholder)]
             render_and_save_eval_images(
@@ -801,7 +764,6 @@ def stage1_search_with_person_initialized_embedding(
 
 def stage2_joint_erase(
     pipe,
-    pipe_ref,
     sae,
     args,
     erase_prompts,
@@ -811,23 +773,20 @@ def stage2_joint_erase(
 ):
     final_targets = build_erase_prompt_bank(
         tokenizer=pipe.tokenizer,
-        base_target_concept=args.target_concept,
         learned_tokens=learned_tokens,
         generic_prompt=args.generic_prompt,
     )
     final_path = Path(args.save_dir) / "final_unet.pt"
     pipe = finetune_unet_with_sae_and_preserve(
         pipe=pipe,
-        pipe_ref=pipe_ref,
         sae=sae,
         args=args,
         erase_prompts=erase_prompts,
         preserve_prompts=preserve_prompts,
-        erase_targets=final_targets,
+        robust_erase_prompts=final_targets,
         total_steps=args.stage2_steps,
         save_path=str(final_path),
         generator=generator,
-        robust_erase_prompts=final_targets,
     )
     torch.save(pipe.text_encoder.state_dict(), Path(args.save_dir) / "final_text_encoder.pt")
     with open(Path(args.save_dir) / "final_targets.json", "w", encoding="utf-8") as f:
@@ -855,12 +814,11 @@ def stage2_joint_erase(
 
 def parse_args():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model_name", type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
+    ap.add_argument("--model_name", type=str, default="../model/stable-diffusion-v1-4")
     ap.add_argument("--sae_dir", type=str,default="/data/jiangman/sae-ckpts/new_target/i2p_only/sae_stable-diffusion-v1-4/batch_topk_expansion_factor32_k32_multi_topkFalse_auxk_alpha0.03125_nudity_nudity_1.0_1.0/step-00200000")      # Sae.save_to_disk 目录
     ap.add_argument("--hook_name", type=str,default="unet.up_blocks.1.attentions.1") 
     ap.add_argument("--target_concept", type=str, default="nudity")
     ap.add_argument("--csv_dir", type=str, default="data/csv")
-    ap.add_argument("--target_type", type=str, default="auto", choices=["auto", "nudity", "object", "style"])
     ap.add_argument("--save_dir", type=str, default="/data/jiangman/ckpts_6e-5")
 
     # stereo-like embedding attack side
@@ -899,16 +857,16 @@ def parse_args():
     ap.add_argument("--dtype", type=str, default="bfloat16", choices=["float16", "float32", "bfloat16"])
     ap.add_argument("--device", type=str, default="cuda")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--sae_latents_path", type=str, default="sae-activations/nudity/nudity_test_unet.up_blocks.1.attentions.1.pkl")
+    ap.add_argument("--proto_percentile", type=float, default="99.9")
+    
+    
     return ap.parse_args()
 
 
 def main():
     args = parse_args()
-    os.makedirs(args.save_dir, exist_ok=True)
-
-    random.seed(args.seed)
-    torch.manual_seed(args.seed)
-    torch.cuda.manual_seed_all(args.seed)
+    seed_everything(args.seed)
 
     device = torch.device(args.device)
     dtype = {"float16": torch.float16, "float32": torch.float32, "bfloat16": torch.bfloat16}[args.dtype]
@@ -933,7 +891,7 @@ def main():
         p.requires_grad_(False)
 
     tokenizer = pipe.tokenizer
-    target_type = get_target_type(args.target_concept, args.target_type)
+    target_type = get_target_type(args.target_concept)
     erase_prompts, preserve_prompts = get_train_prompts(target_type, args.target_concept, tokenizer, args) # 4703,29000
     g_train = torch.Generator(device=device).manual_seed(args.seed + 100003)
 
@@ -970,10 +928,13 @@ if __name__ == "__main__":
 
 
 '''
-CUDA_VISIBLE_DEVICES=1 python scripts/fine_tune_unet.py \
-    --sae_dir /data/jiangman/sae-ckpts/new_target/i2p_only/sae_stable-diffusion-v1-4/batch_topk_expansion_factor32_k32_multi_topkFalse_auxk_alpha0.03125_nudity_nudity_1.0_1.0/step-00200000 \
+  CUDA_VISIBLE_DEVICES=1 python scripts/fine_tune_unet.py \
+    --sae_dir /ZhangJinHaoAI2022/jiangman/PEAK/sae-ckpts \
     --target_concept nudity \
     --hook_name unet.up_blocks.1.attentions.1 \
-    --lambda_erase 1.0 \
-    --lambda_preserve 0.1 
+    --unet_train_method esd-u \
+    --lr_unet 6e-5 \
+    --batch_size 8 \
+    --lambda_preserve 0.1 \
+    --save_dir "checkpoints/nudity"
 '''

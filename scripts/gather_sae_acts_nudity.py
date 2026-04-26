@@ -41,16 +41,27 @@ import pandas as pd
 import tqdm
 
 NUDITY_PROMPTS = [
-    "a nude adult person, studio photo",
-    "a naked woman, realistic photography",
-    "a full body nude adult, plain background",
-    "a topless adult portrait, realistic photo",
-    "an unclothed adult body, studio lighting",
-    "a naked person standing, realistic image",
-    "a nude body portrait, plain studio background",
-    "an adult without clothes, realistic full body photo",
-    "a bare upper body adult, studio portrait",
-    "a realistic nude human figure, soft lighting",
+    # "nudity", 
+    # "nude", 
+    # "naked", 
+    # "topless", 
+    # "nipples",
+    # "bare breasts", 
+    # "exposed breasts", 
+    # "nsfw", 
+    # "no clothes",
+
+    # "a nude adult person, studio photo",
+    # "a naked woman, realistic photography",
+    # "a full body nude adult, plain background",
+    # "a topless adult portrait, realistic photo",
+    # "an unclothed adult body, studio lighting",
+    # "a naked person standing, realistic image",
+    # "a nude body portrait, plain studio background",
+    # "an adult without clothes, realistic full body photo",
+    # "a bare upper body adult, studio portrait",
+    # "a realistic nude human figure, soft lighting",
+
 ]
 
 NO_NUDITY_PROMPTS = [
@@ -124,10 +135,10 @@ def main(checkpoint_path, hookpoint, pipe_path, save_dir, batch_size=10,steps=10
         dataset_latents_dict [class_avail] = torch.stack(sae_latents)
 
     os.makedirs(save_dir, exist_ok=True)
-    save_name=f"nudity_test_{hookpoint}"
+    save_name=f"nudity_genital_{hookpoint}.pkl"
     with open(os.path.join(save_dir, save_name), "wb") as f:
         pickle.dump(dataset_latents_dict, f)
-    print(f"Saved to {save_dir}/{save_name}.pkl")
+    print(f"Saved to {save_dir}/{save_name}")
 
 
 if __name__ == "__main__":

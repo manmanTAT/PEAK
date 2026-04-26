@@ -250,7 +250,7 @@ def main(
     capture_timesteps=[47, 30, 10, 1],
     output_dir="heatmap_results/",
     class_to_visualize="nudity",
-    batch_size=10,
+    batch_size=1,
 ):
     accelerator = Accelerator()
     device = accelerator.device
@@ -331,10 +331,10 @@ if __name__ == "__main__":
 
 """
     CUDA_VISIBLE_DEVICES=0,1,2,3 accelerate launch --num_processes 4 scripts/heatmap.py \
-    --output_dir 'sae-results/heatmap_test' \
+    --output_dir 'sae-results/heatmap_nudity_genital' \
     --pipe_checkpoint '../model/stable-diffusion-v1-4' \
     --hookpoint 'unet.up_blocks.1.attentions.1' \
-    --class_latents_path 'sae-activations/nudity/nudity_test_unet.up_blocks.1.attentions.1.pkl' \
+    --class_latents_path 'sae-activations/nudity/nudity_genital_unet.up_blocks.1.attentions.1.pkl' \
     --sae_checkpoint 'sae-ckpts' \
     --steps 50 \
     --percentiles '[99.9]' \

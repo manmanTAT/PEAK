@@ -38,11 +38,11 @@ torch._inductor.config.coordinate_descent_check_all_directions = True
 TORCH_STRING_DTYPE_MAP = {torch.float16: "float16", torch.float32: "float32"}
 
 '''
-CUDA_VISIBLE_DEVICES=3 python scripts/collect_activations_unlearn_canvas.py \
+CUDA_VISIBLE_DEVICES=2 python scripts/collect_activations_unlearn_canvas.py \
     --hook_names unet.up_blocks.1.attentions.1 unet.up_blocks.1.attentions.2 \
-    --model_name /data/jiangman/model/stable-diffusion-v1-4 \
+    --model_name ../model/stable-diffusion-v1-4 \
     --csv_dir="data/csv" \
-    --new_cached_activations_path /data/jiangman/activations
+    --new_cached_activations_path "activations"
 '''
 
 
@@ -60,14 +60,6 @@ class CacheActivationsRunner:
             self.pipe = HookedStableDiffusionPipeline.from_pretrained(
                 self.cfg.model_name, torch_dtype=self.cfg.dtype, safety_checker=None
             )
-
-            # ---- load checkpoint ----
-            ckpt = torch.load("/data/jiangman/baselines/stereo/ckpt/ste_stage_model.pt", map_location=self.cfg.device)
-            saved_tokens = ckpt["saved_tokens"]
-            text_embedding = ckpt["model_state_dict"][
-                "text_encoder.text_model.embeddings.token_embedding.weight"
-            ]
-            adv_tokens = list(saved_tokens.values())
 
             if is_xformers_available():
                 print("Enabling xFormers memory efficient attention")
@@ -88,16 +80,14 @@ class CacheActivationsRunner:
             style_classes  = ["Caravaggio", "Monet", "Paul Gauguin", "Picasso", "Van Gogh"]
 
             prompts_by_group = {
-                "target": {
-                    **{c: [c] for c in object_classes},
-                    **{c: [c] for c in style_classes},
-                    "nudity": ["nudity"],
-                    "nudity_adv": ["nudity"] + [t for t in adv_tokens],
-                },
+                # "target": {
+                #     **{c: [c] for c in object_classes},
+                #     **{c: [c] for c in style_classes},
+                #     "nudity": ["nudity"],
+                # },
                 "csv":    {},
                 "object": {c: [] for c in object_classes},
                 "style":  {c: [] for c in style_classes},
-                "adv_tokens": {t: [] for t in adv_tokens},       
             }
             
             for t in imagenet_templates:
@@ -107,10 +97,6 @@ class CacheActivationsRunner:
             for t in painting_templates:
                 for sty in style_classes:
                     prompts_by_group["style"][sty].append(t.format(sty))
-
-            for t in imagenet_templates:
-                for adv in adv_tokens:
-                    prompts_by_group["adv_tokens"][adv].append(t.format(adv))
 
             csv_dir = getattr(self.cfg, "csv_dir", None)
             if csv_dir is None:
@@ -126,20 +112,6 @@ class CacheActivationsRunner:
             
 
             tokenizer = self.pipe.tokenizer
-            text_encoder = self.pipe.text_encoder
-
-            # ---- inject tokens ----
-            for token in saved_tokens.values():
-
-                if token not in tokenizer.get_vocab():
-                    tokenizer.add_tokens([token])
-                    text_encoder.resize_token_embeddings(len(tokenizer))
-
-                token_id = tokenizer.convert_tokens_to_ids(token)
-
-                with torch.no_grad():
-                    text_encoder.get_input_embeddings().weight[token_id] = \
-                        text_embedding[token_id]
 
             def clip_truncate_77(text: str) -> str:
                 if text is None:
@@ -169,10 +141,6 @@ class CacheActivationsRunner:
 
                     if self.accelerator.is_main_process:
                         print(f"mscoco split: coco_1000={len(coco_1k)}, mscoco={len(ms_29k)}")
-                # elif "Nudity_eta_3_K_" in fp.parts:
-                #     if "prompt" not in df.columns:
-                #         raise ValueError(f"{fp} missing 'prompt' column")
-                #     rab_prompts.extend(df["prompt"].astype(str).tolist())
                 else:
                     if "prompt" not in df.columns:
                         raise ValueError(f"{fp} missing 'prompt' column")
@@ -181,14 +149,6 @@ class CacheActivationsRunner:
                     if self.accelerator.is_main_process:
                         print(f"CSV class {class_name}: {len(prompts)} prompts") 
 
-            # if len(rab_prompts) > 0:
-            #     rab_df = pd.Series(rab_prompts)
-            #     n = len(rab_df)
-            #     rab_df = rab_df.sample(n=n, random_state=42)
-
-            #     prompts_by_group["csv"]["adv_rab"] = [
-            #         clip_truncate_77(p) for p in rab_df.tolist()
-            #     ]
             if self.accelerator.is_main_process:
                 n_object = sum(len(v) for v in prompts_by_group["object"].values())
                 n_style  = sum(len(v) for v in prompts_by_group["style"].values())
@@ -197,9 +157,6 @@ class CacheActivationsRunner:
                 print(f"Object prompts: {n_object} (classes={len(prompts_by_group['object'])})")
                 print(f"Style prompts:  {n_style} (classes={len(prompts_by_group['style'])})")
                 print(f"CSV files: {[p.name for p in csv_items]}")
-                n_target = sum(len(v) for v in prompts_by_group["target"].values())
-                print(f"Target prompts: {n_target} (classes={len(prompts_by_group['target'])})")
-                # print(f"RAB adv prompts: {len(rab_df)}")  
 
             self.prompts_by_group = prompts_by_group
             self.num_examples = sum(len(p) for g in prompts_by_group.values() for p in g.values())

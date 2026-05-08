@@ -1,14 +1,14 @@
 # contents：与加载什么数据集有关
 
 # 采样微调模型 i2p (end_idx - start_idx)张
-CUDA_VISIBLE_DEVICES=1 python sample2.py \
+CUDA_VISIBLE_DEVICES=0 python sample2.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --contents "nudity" \
     --mode "edit" \
-    --num_samples 1 --batch_size 1 \
+    --num_samples 1 --batch_size 100 \
     --save_root "results/i2p"\
-    --edit_ckpt "/data/jiangman/PEAK/logs/32/esd-u/lp_0.0/lr_2e-2/ckpt/unet_step_10.pth" \
+    --edit_ckpt "/ZhangJinHaoAI2022/jiangman/PEAK/checkpoints/nudity/stage1_erase_nudity/iter_00/unet_step_000500.pt" \
     --start_idx 1000 \
     --end_idx 1500
 
@@ -22,12 +22,12 @@ CUDA_VISIBLE_DEVICES=0 python sample2.py \
     --save_root "data/I2P" 
 
 # 采样预训练 coco 1000 张
-CUDA_VISIBLE_DEVICES=6 python sample2.py \
+CUDA_VISIBLE_DEVICES=2 python sample2.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --contents "coco" \
     --mode "original" \
-    --num_samples 1 --batch_size 10 \
+    --num_samples 1 --batch_size 100 \
     --save_root "results/coco" 
 
 # 采样微调模型 coco 1000 张
@@ -38,7 +38,7 @@ CUDA_VISIBLE_DEVICES=2 python sample2.py \
     --mode "edit" \
     --num_samples 1 --batch_size 100 \
     --save_root "results/coco" \
-    --edit_ckpt "/data/jiangman/PEAK/baselines/CA/ckpt/delta_nudity.bin" 
+    --edit_ckpt "/ZhangJinHaoAI2022/jiangman/PEAK/checkpoints/nudity/stage1_erase_nudity/iter_00/erased_unet.pt" 
 
 
 # FID CS

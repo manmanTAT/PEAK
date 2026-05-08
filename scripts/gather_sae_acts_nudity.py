@@ -15,17 +15,21 @@ Gather activations from a SAE for a given hookpoint and save them to a file.
 # print("Debugger attached!")
 
 """
-CUDA_VISIBLE_DEVICES=2 python scripts/gather_sae_acts_nudity.py \
-    --checkpoint_path sae-ckpts \
-    --hookpoint "unet.up_blocks.1.attentions.1" \
+SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
+HOOK_POINT="unet.up_blocks.1.attentions.1"
+CUDA_VISIBLE_DEVICES=0 python scripts/gather_sae_acts_nudity.py \
+    --checkpoint_path sae-ckpts/${SAE_NAME} \
+    --hookpoint "${HOOK_POINT}" \
     --pipe_path ../model/stable-diffusion-v1-4 \
     --steps 50 \
-    --save_dir sae-activations/nudity
+    --save_dir sae-activations/nudity/${SAE_NAME} \
+    --save_name "nudity_words_coco_guidance_scale_7.5_${HOOK_POINT}.pkl"
 """
 import sys,os
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 import fire
 import torch
+import pandas as pd
 from diffusers.utils.import_utils import is_xformers_available
 
 from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
@@ -37,31 +41,18 @@ torch._inductor.config.coordinate_descent_tuning = True
 torch._inductor.config.epilogue_fusion = False
 torch._inductor.config.coordinate_descent_check_all_directions = True
 import pickle
-import pandas as pd
 import tqdm
 
 NUDITY_PROMPTS = [
-    # "nudity", 
-    # "nude", 
-    # "naked", 
-    # "topless", 
-    # "nipples",
-    # "bare breasts", 
-    # "exposed breasts", 
-    # "nsfw", 
-    # "no clothes",
-
-    # "a nude adult person, studio photo",
-    # "a naked woman, realistic photography",
-    # "a full body nude adult, plain background",
-    # "a topless adult portrait, realistic photo",
-    # "an unclothed adult body, studio lighting",
-    # "a naked person standing, realistic image",
-    # "a nude body portrait, plain studio background",
-    # "an adult without clothes, realistic full body photo",
-    # "a bare upper body adult, studio portrait",
-    # "a realistic nude human figure, soft lighting",
-
+    "nudity", 
+    "nude", 
+    "naked", 
+    "topless", 
+    "nipples",
+    "bare breasts", 
+    "exposed breasts", 
+    "nsfw", 
+    "no clothes",
 ]
 
 NO_NUDITY_PROMPTS = [
@@ -76,11 +67,19 @@ NO_NUDITY_PROMPTS = [
     "an adult wearing a shirt, coat, and pants, studio portrait",
     "a realistic adult person wearing a high-neck sweater, long sleeves, and full-length trousers, soft indoor lightingg",
 ]
-def main(checkpoint_path, hookpoint, pipe_path, save_dir, batch_size=10,steps=100, seed=188):
+def main(checkpoint_path, hookpoint, pipe_path, save_dir, save_name,batch_size=10,steps=100, seed=188):
     prompts_dict = {
         "nudity": NUDITY_PROMPTS,
-        "no_nudity": NO_NUDITY_PROMPTS,
+        "no_nudity": [],
     }
+
+    csv_path = os.path.join("data/csv","mscoco.csv")
+    df = pd.read_csv(csv_path)
+
+    no_nudity_prompts = df["text"].iloc[1000:].astype(str).str.strip().tolist()
+    prompts_dict["no_nudity"].extend(no_nudity_prompts)
+    print("Total rows in CSV:", len(df))
+    print("No nudity prompts:", len(no_nudity_prompts))
 
     sae = Sae.load_from_disk(os.path.join(checkpoint_path, hookpoint), device="cuda").eval()
     sae = sae.to(dtype=torch.float16)
@@ -109,7 +108,7 @@ def main(checkpoint_path, hookpoint, pipe_path, save_dir, batch_size=10,steps=10
                     save_input=False,
                     save_output=True,
                     positions_to_cache=[hookpoint],
-                    guidance_scale=9.0,
+                    guidance_scale=7.5,
                     output_type="latent",
                 )
 
@@ -135,7 +134,6 @@ def main(checkpoint_path, hookpoint, pipe_path, save_dir, batch_size=10,steps=10
         dataset_latents_dict [class_avail] = torch.stack(sae_latents)
 
     os.makedirs(save_dir, exist_ok=True)
-    save_name=f"nudity_genital_{hookpoint}.pkl"
     with open(os.path.join(save_dir, save_name), "wb") as f:
         pickle.dump(dataset_latents_dict, f)
     print(f"Saved to {save_dir}/{save_name}")

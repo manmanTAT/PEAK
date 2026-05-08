@@ -38,7 +38,7 @@ def get_training_dataset_dirs(activations_base: str, hookpoint: str):
     hook_root = os.path.join(activations_base, hookpoint)
     dirs = []
 
-    for name in ["i2p_benchmark", "mscoco"]:
+    for name in ["i2p_benchmark", "mscoco","coco_1000"]:
         full_path = os.path.join(hook_root, "csv", name)
         if os.path.isdir(full_path):
             dirs.append(full_path)
@@ -63,9 +63,8 @@ def run():
     rank = int(local_rank) if ddp else 0
 
     if ddp:
-        torch.cuda.set_device(int(local_rank))
+        torch.cuda.set_device(rank)
         dist.init_process_group("nccl")
-
         if rank == 0:
             print(f"Using DDP across {dist.get_world_size()} GPUs.")
 
@@ -77,37 +76,55 @@ def run():
     elif args.mixed_precision == "bf16" and torch.cuda.is_bf16_supported():
         dtype = torch.bfloat16
     args.dtype = dtype
-    print(f"Training in {dtype=}")
-    
+
+    if rank == 0:
+        print(f"Training in dtype={dtype}")
+
     def _load_dir(d: str):
-        print(f"[LOAD] loading dataset: {d}")
+        print(f"[rank {rank}] [LOAD] loading dataset: {d}", flush=True)
         ds = Dataset.load_from_disk(d, keep_in_memory=False)
-        print(f"[LOAD] done: {d}, len={len(ds)}")
+        print(f"[rank {rank}] [LOAD] done: {d}, len={len(ds)}", flush=True)
         ds.set_format(type="torch", columns=["activations", "timestep"], dtype=dtype)
         return ds
-    
+
     dataset_dict = {}
 
-    for hookpoint in args.hookpoints:
-        dirs = get_training_dataset_dirs(args.activations_base, hookpoint)
-        dss = [_load_dir(d) for d in dirs]
-        dataset = concatenate_datasets(dss)
+    if not ddp or rank == 0:
+        for hookpoint in args.hookpoints:
+            dirs = get_training_dataset_dirs(args.activations_base, hookpoint)
+            dss = [_load_dir(d) for d in dirs]
+            dataset = concatenate_datasets(dss)
 
-        dataset = dataset.shuffle(args.seed)
-        if limit := args.max_examples:
-            dataset = dataset.select(range(limit))
+            dataset = dataset.shuffle(args.seed)
+            if limit := args.max_examples:
+                dataset = dataset.select(range(limit))
 
-        if ddp:
-            dataset = dataset.shard(dist.get_world_size(), rank)
+            if ddp:
+                dataset = dataset.shard(dist.get_world_size(), rank)
 
-        dataset_dict[hookpoint] = dataset
-        if rank == 0:
-            print(f"Loaded dataset for {hookpoint}")
+            dataset_dict[hookpoint] = dataset
+            print(f"[rank {rank}] Loaded dataset for {hookpoint}", flush=True)
 
-    # Prevent ranks other than 0 from printing
+    if ddp:
+        dist.barrier()
+
+        if rank != 0:
+            for hookpoint in args.hookpoints:
+                dirs = get_training_dataset_dirs(args.activations_base, hookpoint)
+                dss = [_load_dir(d) for d in dirs]
+                dataset = concatenate_datasets(dss)
+
+                dataset = dataset.shuffle(args.seed)
+                if limit := args.max_examples:
+                    dataset = dataset.select(range(limit))
+
+                dataset = dataset.shard(dist.get_world_size(), rank)
+
+                dataset_dict[hookpoint] = dataset
+                print(f"[rank {rank}] Loaded dataset for {hookpoint}", flush=True)
+
     with nullcontext() if rank == 0 else redirect_stdout(None):
         trainer = SaeTrainer(args, dataset_dict)
-
         trainer.fit()
 
 if __name__ == "__main__":

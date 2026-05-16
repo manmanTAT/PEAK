@@ -6,6 +6,7 @@ results/
 checkpoints/
 activations/
 figures/
+logs/
 # 忽略缓存
 __pycache__/
 

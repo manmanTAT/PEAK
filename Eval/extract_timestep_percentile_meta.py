@@ -21,14 +21,14 @@ meta[str(display_step)] = {
 
 """
 SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
-LATENT_NAME="nudity_words_coco_unet.up_blocks.1.attentions.1.pkl"
+LATENT_NAME="SNCE_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl"
 
 python Eval/extract_timestep_percentile_meta.py \
   --class_latents_path "sae-activations/nudity/${SAE_NAME}/${LATENT_NAME}" \
   --target_concept nudity \
   --steps 50 \
   --percentiles "99.9" \
-  --output_dir "sae-results/${SAE_NAME}/all_timestep_meta" \
+  --output_dir "sae-results/${SAE_NAME}/all_timestep_meta/${LATENT_NAME}" \
   --pipe_checkpoint "../model/stable-diffusion-v1-4"
 """
 import os

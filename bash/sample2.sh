@@ -13,13 +13,15 @@ CUDA_VISIBLE_DEVICES=0 python sample2.py \
     --end_idx 1500
 
 # 采样预训练 i2p
-CUDA_VISIBLE_DEVICES=0 python sample2.py \
+CUDA_VISIBLE_DEVICES=2 python sample2.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --contents "nudity" \
     --mode "original" \
-    --num_samples 1 --batch_size 10 \
-    --save_root "data/I2P" 
+    --num_samples 1 --batch_size 100 \
+    --start_idx 4000 \
+    --end_idx 4700 \
+    --save_root "results/i2p" 
 
 # 采样预训练 coco 1000 张
 CUDA_VISIBLE_DEVICES=2 python sample2.py \

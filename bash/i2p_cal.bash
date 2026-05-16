@@ -1,5 +1,5 @@
-ROOT_PATH="results/i2p/nudity/nudity/edit"
-SUBFOLDER="unet_step_000500"
+ROOT_PATH="results/i2p/nudity/nudity"
+SUBFOLDER="original"
 THRESHOLD=0.6
 
 # 运行 Python 脚本

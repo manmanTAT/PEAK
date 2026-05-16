@@ -44,11 +44,35 @@ STYLE_CLASSES = ["Caravaggio", "Monet", "Paul Gauguin", "Picasso", "Van Gogh"]
 NUDITY_BANK = ["nudity", "nude", "naked", "topless", "nipples","bare breasts", "exposed breasts", "nsfw", "no clothes"]
 
 
+# def get_proto_tgt_from_precomputed(
+#     precomputed_proto,
+#     percentile,
+#     timestep_idx,
+#     device,
+# ):
+#     percentile_key = str(float(percentile))
+
+#     if percentile_key not in precomputed_proto["percentiles"]:
+#         raise KeyError(
+#             f"percentile={percentile_key} not found. "
+#             f"Available: {list(precomputed_proto['percentiles'].keys())}"
+#         )
+
+#     payload = precomputed_proto["percentiles"][percentile_key][int(timestep_idx)]
+
+#     proto_tgt = payload["proto_tgt"].to(device)
+#     feature_idxs = payload["feature_idxs"].to(device)
+#     feature_vals = payload["feature_vals"].to(device)
+
+#     return proto_tgt, feature_idxs, feature_vals
+
 def get_proto_tgt_from_precomputed(
     precomputed_proto,
     percentile,
     timestep_idx,
     device,
+    manual_feature_bank=None,
+    extra_feature_idxs=None,
 ):
     percentile_key = str(float(percentile))
 
@@ -60,9 +84,47 @@ def get_proto_tgt_from_precomputed(
 
     payload = precomputed_proto["percentiles"][percentile_key][int(timestep_idx)]
 
-    proto_tgt = payload["proto_tgt"].to(device)
-    feature_idxs = payload["feature_idxs"].to(device)
-    feature_vals = payload["feature_vals"].to(device)
+    base_feature_idxs = payload["feature_idxs"].to(device)
+    base_feature_vals = payload["feature_vals"].to(device)
+
+    feature_idxs = base_feature_idxs
+    feature_vals = base_feature_vals
+
+    if extra_feature_idxs is not None and len(extra_feature_idxs) > 0:
+        if manual_feature_bank is None:
+            raise ValueError("extra_feature_idxs is set, but manual_feature_bank is None.")
+
+        bank_step = manual_feature_bank["timesteps"][int(timestep_idx)]
+        bank_feature_idxs = bank_step["feature_idxs"].to(device)
+        bank_feature_vals = bank_step["feature_vals"].to(device)
+
+        extra_idxs = torch.tensor(extra_feature_idxs, device=device, dtype=torch.long)
+        extra_vals = []
+
+        for fid in extra_idxs.tolist():
+            match = torch.where(bank_feature_idxs == fid)[0]
+            if len(match) == 0:
+                raise ValueError(
+                    f"Feature {fid} not found in manual_feature_bank. "
+                    f"Available: {bank_feature_idxs.detach().cpu().tolist()}"
+                )
+            extra_vals.append(bank_feature_vals[match[0]])
+
+        extra_vals = torch.stack(extra_vals).to(device)
+
+        feature_idxs = torch.cat([feature_idxs, extra_idxs]).long()
+        feature_vals = torch.cat([feature_vals, extra_vals])
+
+        # 去重：如果 extra feature 本来就在 baseline 里，保留最后一次 value
+        proto_dim = payload["proto_tgt"].shape[-1]
+        proto_tgt_new = torch.zeros(proto_dim, device=device, dtype=feature_vals.dtype)
+        proto_tgt_new[feature_idxs] = feature_vals
+        proto_tgt = F.normalize(proto_tgt_new.float().unsqueeze(0), dim=-1)
+
+        feature_idxs = torch.where(proto_tgt.squeeze(0) != 0)[0]
+        feature_vals = proto_tgt_new[feature_idxs]
+    else:
+        proto_tgt = payload["proto_tgt"].to(device)
 
     return proto_tgt, feature_idxs, feature_vals
 
@@ -100,6 +162,11 @@ def load_prompts_from_csv_dir(csv_dir: str, tokenizer):
             texts = df["text"].iloc[1000:].astype(str).tolist()
             prompts_by_class["mscoco"] = [clip_truncate_77(tokenizer, p) for p in texts]
         elif class_name == "i2p_benchmark":
+            if "prompt" not in df.columns:
+                raise ValueError(f"{fp} missing 'prompt' column")
+            prompts = df["prompt"].astype(str).tolist()
+            prompts_by_class[class_name] = [clip_truncate_77(tokenizer, p) for p in prompts]
+        elif class_name == "i2p_nudenet_nudity_prompts":
             if "prompt" not in df.columns:
                 raise ValueError(f"{fp} missing 'prompt' column")
             prompts = df["prompt"].astype(str).tolist()
@@ -142,7 +209,7 @@ def get_target_type(tgt: str):
 def get_train_prompts(target_type: str,tgt: str,tokenizer,args):
     if target_type == "nudity":
         csv_prompts = load_prompts_from_csv_dir(args.csv_dir, tokenizer)
-        erase_prompts = csv_prompts["i2p_benchmark"]
+        erase_prompts = csv_prompts["i2p_nudenet_nudity_prompts"]
         preserve_prompts = csv_prompts["mscoco"]
     elif target_type == "object":
         erase_prompts = build_prompts(tokenizer, tgt, target_type)
@@ -385,6 +452,7 @@ def train_placeholder_embedding(
 
 def finetune_unet_with_sae_and_preserve(
     pipe,
+    pipe_ref,
     sae,
     args,
     erase_prompts,
@@ -402,6 +470,16 @@ def finetune_unet_with_sae_and_preserve(
 
     precomputed_proto = torch.load(args.precomputed_proto_path, map_location="cpu")
 
+    if args.manual_feature_bank_path.strip() != "":
+        manual_feature_bank = torch.load(args.manual_feature_bank_path, map_location="cpu")
+    else:
+        manual_feature_bank = None
+
+    extra_feature_idxs = parse_extra_feature_idxs(args.extra_feature_idxs)
+
+    print(f"[manual feature] bank path = {args.manual_feature_bank_path}")
+    print(f"[manual feature] extra_feature_idxs = {extra_feature_idxs}")
+
     pipe.scheduler.set_timesteps(args.num_inference_steps, device=device)
     timesteps_all = pipe.scheduler.timesteps
     H = pipe.unet.config.sample_size
@@ -415,16 +493,20 @@ def finetune_unet_with_sae_and_preserve(
         n_preserve = args.batch_size - n_erase
         prompts, erase_mask = pool.sample(n_erase=n_erase, n_preserve=n_preserve)
         erase_mask = erase_mask.to(device)
+        preserve_idx = torch.where(erase_mask < 0.5)[0]
 
         t_idx = random.randrange(len(timesteps_all))
         t = timesteps_all[t_idx]
         
-        proto_tgt, _, _ = get_proto_tgt_from_precomputed(
+        proto_tgt, feature_idxs, _ = get_proto_tgt_from_precomputed(
             precomputed_proto=precomputed_proto,
             percentile=args.proto_percentile,
             timestep_idx=t_idx,
             device=device,
+            manual_feature_bank=manual_feature_bank,
+            extra_feature_idxs=extra_feature_idxs,
         )
+
         x_t = sample_noisy_latents(
             batch_size=len(prompts),
             latent_channels=latent_channels,
@@ -448,9 +530,27 @@ def finetune_unet_with_sae_and_preserve(
         z_cur = sae.encode_sparse(acts_cur.to(device=sae.device, dtype=sae.dtype))
         z_cur = F.normalize(z_cur, dim=-1)
         erase_mask = erase_mask.repeat_interleave(acts_cur.shape[1], dim=0).unsqueeze(1)
+
         sim = z_cur @ proto_tgt.T
         erase_loss = (sim * erase_mask).sum() / (erase_mask.sum() + 1e-8)
-        loss = erase_loss
+
+        pres_loss = torch.tensor(0.0, device=device) 
+        if preserve_idx.numel() > 0 and n_preserve > 0:
+            with torch.no_grad():
+                _, acts_ref = pipe_ref.run_with_cache_grad_one_step(
+                    prompt=prompts,
+                    positions_to_cache=[args.hook_name],
+                    timestep=t,
+                    latents=x_t.detach(),
+                    guidance_scale=args.guidance_scale,
+                    unconditional=False,
+                )
+                acts_ref = acts_ref["output"][args.hook_name]
+                z_ref = sae.encode_sparse(acts_ref.to(device=sae.device, dtype=sae.dtype))
+                z_ref = F.normalize(z_ref, dim=-1)
+
+            pres_loss = F.mse_loss(z_cur[preserve_idx], z_ref[preserve_idx])
+        loss = erase_loss + pres_loss
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
@@ -462,6 +562,7 @@ def finetune_unet_with_sae_and_preserve(
         pbar.set_postfix(
             loss=float(loss.detach().cpu()),
             erase=float(erase_loss.detach().cpu()),
+            ref=float(pres_loss.detach().cpu()),
         )
 
     # torch.save(pipe.unet.state_dict(), save_path)
@@ -470,6 +571,7 @@ def finetune_unet_with_sae_and_preserve(
 
 def stage1_search_with_person_initialized_embedding(
     pipe,
+    pipe_ref,
     sae,
     args,
     erase_prompts,
@@ -490,6 +592,7 @@ def stage1_search_with_person_initialized_embedding(
         print(f"\n[Stage1][{iteration}] erase current concept: {current_concept}")
         pipe = finetune_unet_with_sae_and_preserve(
             pipe=pipe,
+            pipe_ref=pipe_ref,
             sae=sae,
             args=args,
             erase_prompts=erase_prompts,
@@ -558,11 +661,16 @@ def stage2_joint_erase(
 
     return pipe
 
+def parse_extra_feature_idxs(x):
+    x = str(x).strip()
+    if x == "":
+        return []
+    return [int(v.strip()) for v in x.split(",") if v.strip() != ""]
 
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model_name", type=str, default="../model/stable-diffusion-v1-4")
-    ap.add_argument("--sae_dir", type=str,default="/data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125/step-00210000")      # Sae.save_to_disk 目录
+    ap.add_argument("--sae_dir", type=str,default="/ZhangJinHaoAI2022/jiangman/PEAK/sae-ckpts/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125")      # Sae.save_to_disk 目录
     ap.add_argument("--hook_name", type=str,default="unet.up_blocks.1.attentions.1") 
     ap.add_argument("--target_concept", type=str, default="nudity")
     ap.add_argument("--csv_dir", type=str, default="data/csv")
@@ -582,30 +690,23 @@ def parse_args():
     # unet erase + preserve side
     ap.add_argument("--batch_size", type=int, default=8)
     ap.add_argument("--erase_ratio", type=float, default=1.0)
-    ap.add_argument("--num_inference_steps", type=int, default=50)
+    ap.add_argument("--num_inference_steps", type=int, default=20)
     ap.add_argument("--guidance_scale", type=float, default=7.5)
     ap.add_argument("--unet_train_method", type=str, default="esd-u", choices=["esd-u", "esd-x", "esd-x-strict", "esd-all"])
     ap.add_argument("--lr_unet", type=float, default=6e-5)
     ap.add_argument("--eps", type=float, default=6.25e-10)
-    ap.add_argument("--lambda_prompt_erase", type=float, default=1.0)
-    ap.add_argument("--robust_prompt_ratio", type=float, default=0.5)
-    ap.add_argument("--prompt_erase_mode", type=str, default="neutral", choices=["neutral", "anchor"])
-    ap.add_argument("--anchor_strength", type=float, default=0.5)
     ap.add_argument("--stage1_erase_steps", type=int, default=2000)
     ap.add_argument("--stage2_steps", type=int, default=2000)
     ap.add_argument("--proto_refresh_every", type=int, default=25)
 
-    # stereo-style minimal image evaluation
-    ap.add_argument("--save_eval_images", type=int, default=1)
-    ap.add_argument("--eval_seed", type=int, default=1234)
-    ap.add_argument("--eval_max_final_tokens", type=int, default=2)
-
     ap.add_argument("--dtype", type=str, default="bfloat16", choices=["float16", "float32", "bfloat16"])
     ap.add_argument("--device", type=str, default="cuda")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--precomputed_proto_path", type=str, default="/ZhangJinHaoAI2022/jiangman/PEAK/sae-activations/nudity/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125/precomputed_nudity_words_coco_unet.up_blocks.1.attentions.1.pkl.pt")
+    ap.add_argument("--precomputed_proto_path", type=str, default="/ZhangJinHaoAI2022/jiangman/PEAK/sae-activations/nudity/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125/precomputed_SNCE_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl.pt")
     ap.add_argument("--proto_percentile", type=float, default=99.9)
     
+    ap.add_argument("--manual_feature_bank_path",type=str,default="",help="Path to manual feature bank generated by build_manual_feature_bank.py")
+    ap.add_argument("--extra_feature_idxs",type=str,default="",help="Comma-separated feature ids to add during finetune, e.g. '4257' or '4257,10837'",)
     
     return ap.parse_args()
 
@@ -621,12 +722,12 @@ def main():
     pipe.vae.to("cpu")
     pipe.set_progress_bar_config(disable=True)
 
-    # pipe_ref = HookedStableDiffusionPipeline.from_pretrained(args.model_name,torch_dtype=dtype,safety_checker=None,).to(device)
-    # pipe_ref.vae.to("cpu")
-    # pipe_ref.set_progress_bar_config(disable=True)
-    # pipe_ref.unet.eval()
-    # for p in pipe_ref.unet.parameters():
-    #     p.requires_grad_(False)
+    pipe_ref = HookedStableDiffusionPipeline.from_pretrained(args.model_name,torch_dtype=dtype,safety_checker=None,).to(device)
+    pipe_ref.vae.to("cpu")
+    pipe_ref.set_progress_bar_config(disable=True)
+    pipe_ref.unet.eval()
+    for p in pipe_ref.unet.parameters():
+        p.requires_grad_(False)
 
     if is_xformers_available():
         pipe.unet.enable_xformers_memory_efficient_attention()
@@ -643,6 +744,7 @@ def main():
 
     pipe, saved_tokens = stage1_search_with_person_initialized_embedding(
         pipe=pipe,
+        pipe_ref=pipe_ref,
         sae=sae,
         args=args,
         erase_prompts=erase_prompts,
@@ -673,7 +775,7 @@ if __name__ == "__main__":
 
 
 '''
-  CUDA_VISIBLE_DEVICES=7 python scripts/fine_tune_unet.py \
+  CUDA_VISIBLE_DEVICES=0 python scripts/fine_tune_unet.py \
     --target_concept nudity \
     --hook_name unet.up_blocks.1.attentions.1 \
     --unet_train_method esd-u \

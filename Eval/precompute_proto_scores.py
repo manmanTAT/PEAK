@@ -3,12 +3,12 @@
 """
 SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_POINT="unet.up_blocks.1.attentions.1"
-SAE_LATENT_NAME="nudity_words_coco_${HOOK_POINT}.pkl"
+SAE_LATENT_NAME="i2p_nudity_coco_1000_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl"
 
 python Eval/precompute_proto_scores.py \
   --latents_path "sae-activations/nudity/${SAE_NAME}/${SAE_LATENT_NAME}" \
   --target_concept nudity \
-  --percentiles "99.9,99.91,99.92,99.93,99.94,99.95,99.96,99.97,99.98,99.99" \
+  --percentiles "99.99,99.98,99.995,99.999" \
   --save_path "sae-activations/nudity/${SAE_NAME}/precomputed_${SAE_LATENT_NAME}.pt"
 """
 

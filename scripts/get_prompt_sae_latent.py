@@ -16,20 +16,21 @@ Extract top SAE latent activations for prompts.
 
 SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_POINT="unet.up_blocks.1.attentions.1"
-CUDA_VISIBLE_DEVICES=1 python scripts/get_prompt_sae_latent.py \
+CUDA_VISIBLE_DEVICES=2 python scripts/get_prompt_sae_latent.py \
   --checkpoint_path "sae-ckpts/${SAE_NAME}" \
   --hookpoint "${HOOK_POINT}" \
   --pipe_path "../model/stable-diffusion-v1-4" \
-  --prompts "data/attack/RAB/Nudity_eta_3_K_16.csv" \
+  --prompts "data/test3.csv" \
   --csv_column "prompt" \
   --start_idx 0 \
   --end_idx 95 \
   --steps 50 \
-  --top_k 20 \
-  --batch_size 16 \
+  --top_k 32 \
+  --batch_size 5 \
   --seed 0 \
   --guidance_scale 7.5 \
-  --save_path "sae-results/${SAE_NAME}/prompt_sae_latent.json"
+  --precomputed_proto "/ZhangJinHaoAI2022/jiangman/PEAK/sae-activations/nudity/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125/precomputed_nudity_words_coco_unet.up_blocks.1.attentions.1.pkl.pt" \
+  --save_path "sae-results/${SAE_NAME}/i2p_erased_prompt_sae_latent.json"
 """
 
 import os
@@ -52,6 +53,27 @@ torch._inductor.config.coordinate_descent_tuning = True
 torch._inductor.config.epilogue_fusion = False
 torch._inductor.config.coordinate_descent_check_all_directions = True
 
+def get_proto_tgt_from_precomputed(
+    precomputed_proto,
+    percentile,
+    timestep_idx,
+    device,
+):
+    percentile_key = str(float(percentile))
+
+    if percentile_key not in precomputed_proto["percentiles"]:
+        raise KeyError(
+            f"percentile={percentile_key} not found. "
+            f"Available: {list(precomputed_proto['percentiles'].keys())}"
+        )
+
+    payload = precomputed_proto["percentiles"][percentile_key][int(timestep_idx)]
+
+    proto_tgt = payload["proto_tgt"].to(device)
+    feature_idxs = payload["feature_idxs"].to(device)
+    feature_vals = payload["feature_vals"].to(device)
+
+    return proto_tgt, feature_idxs, feature_vals
 
 def load_prompts(
     prompts,
@@ -148,6 +170,7 @@ def main(
     hookpoint,
     pipe_path,
     save_path,
+    precomputed_proto,
     prompts,
 
     csv_column="prompt",
@@ -192,6 +215,8 @@ def main(
     pipe.scheduler.set_timesteps(steps, device="cpu")
     real_ts = pipe.scheduler.timesteps
 
+    precomputed_proto = torch.load(precomputed_proto, map_location=device)
+
     all_prompt_results = []
 
     with torch.no_grad():
@@ -206,90 +231,93 @@ def main(
                 prompt=batch_prompts,
                 generator=generator,
                 num_inference_steps=steps,
-                save_input=False,
                 save_output=True,
                 positions_to_cache=[hookpoint],
                 guidance_scale=guidance_scale,
                 output_type="latent",
             )
 
-            activations = acts_cache["output"][hookpoint].cpu()
+            activations = acts_cache["output"][hookpoint].cpu() # activations.shape=[batch_size,timestep,16*16,1280]
 
             assert activations.shape[0] == actual_batch_size, activations.shape
             assert activations.shape[1] == steps, activations.shape
 
             for i in range(len(batch_prompts)):
-                sae_in = activations[i].reshape(steps, -1, sae.d_in)
-                top_acts, top_indices = sae.encode(sae_in.to(sae.device))
-                sae_out = torch.zeros(
-                    (top_acts.shape[0], sae.num_latents),
-                    device=sae.device,
-                    dtype=top_acts.dtype,
-                ).scatter(-1, top_indices, top_acts)
+                sae_in = activations[i].reshape(steps, -1, sae.d_in).to(sae.device) # sae_in.shape = [50,256,1280]
+                top_acts, top_indices = sae.encode(sae_in) # top_indices.shape = [12800,32] 
 
-                sae_out = sae_out.reshape(steps, -1, sae.num_latents).cpu()
-                sae_latents = sae_out.mean(1).to(dtype=torch.float16)
-
-                top_vals, top_ids = torch.topk(
-                    sae_latents,
-                    k=top_k,
-                    dim=-1,
-                    largest=True,
-                    sorted=True,
-                )
+                top_acts = top_acts.reshape(steps, -1, sae.cfg.k).cpu()
+                top_indices = top_indices.reshape(steps, -1, sae.cfg.k).cpu() # top_indices.shape = [50,256,32]
 
                 prompt_result = {
-                    "prompt_index": int(start + i),
                     "prompt": batch_prompts[i],
                     "timesteps": [],
                 }
 
-                for internal_step_idx in range(steps):
-                    display_step = steps - internal_step_idx
-                    real_timestep = int(real_ts[internal_step_idx].item())
+                for t in range(steps):
+                    ids = top_indices[t]     # [tokens, k] = [256,32]
+                    acts = top_acts[t]
+
+                    # ===== frequency =====
+                    counts = torch.zeros(sae.num_latents, dtype=torch.float32)
+                    counts.scatter_add_(
+                        0,
+                        ids.flatten(),
+                        torch.ones_like(ids.flatten(), dtype=torch.float32),
+                    )
+
+                    # ===== weighted =====
+                    weighted_counts = torch.zeros(sae.num_latents, dtype=torch.float32)
+                    weighted_counts.scatter_add_(
+                        0,
+                        ids.flatten(),
+                        acts.flatten().to(torch.float32),
+                    )
+
+                    # ===== top-k (weighted) =====
+                    top_weight_vals, top_weight_ids = torch.topk(weighted_counts, k=top_k)
+
+                    # ===== proto overlap =====
+                    if precomputed_proto is not None:
+                        proto_tgt, proto_ids, proto_vals = get_proto_tgt_from_precomputed(
+                            precomputed_proto,
+                            percentile=99.99,
+                            timestep_idx=t,
+                            device=device,
+                        )
+
+                        proto_ids = proto_ids.cpu()
+
+                        overlap_mask = torch.isin(top_weight_ids, proto_ids)
+                        overlap_ids = top_weight_ids[overlap_mask]
+
+                        proto_freq = counts[proto_ids].sum().item()
+                    else:
+                        overlap_ids = []
+                        proto_freq = 0.0
 
                     prompt_result["timesteps"].append(
                         {
-                            "internal_step_idx": int(internal_step_idx),
-                            "display_step": int(display_step),
-                            "real_timestep": real_timestep,
-                            "top_ids": [
-                                int(x)
-                                for x in top_ids[internal_step_idx].tolist()
-                            ],
-                            "top_vals": [
-                                float(x)
-                                for x in top_vals[internal_step_idx].tolist()
-                            ],
+                            "timestep": int(real_ts[t].item()),
+
+                            # ===== 核心 =====
+                            # "union_ids": unique_ids.tolist(),
+
+                            # ===== 分析 =====
+                            "top_weight_ids": top_weight_ids.tolist(),
+                            "top_weight_vals": top_weight_vals.tolist(),
+
+                            # ===== proto =====
+                            "proto_overlap_ids": overlap_ids.tolist(),
+                            "proto_overlap_count": int(len(overlap_ids)),
+                            "proto_freq_sum": proto_freq,
                         }
                     )
 
                 all_prompt_results.append(prompt_result)
 
-            del acts_cache, activations
-            torch.cuda.empty_cache()
-
-    result = {
-        "hookpoint": hookpoint,
-        "steps": int(steps),
-        "top_k": int(top_k),
-        "batch_size": int(batch_size),
-        "guidance_scale": float(guidance_scale),
-        "seed": int(seed),
-        "aggregation": "mean_over_spatial_or_token_positions",
-        "timestep_index_type": "internal_step_idx",
-        "display_step_mapping": "display_step = steps - internal_step_idx",
-        "prompt_source": prompt_source_info,
-        "num_prompts": len(prompt_list),
-        "prompts": all_prompt_results,
-    }
-
-    save_dir = os.path.dirname(save_path)
-    if save_dir:
-        os.makedirs(save_dir, exist_ok=True)
-
     with open(save_path, "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=2, ensure_ascii=False)
+        json.dump(all_prompt_results, f, indent=2)
 
     print(f"Saved to {save_path}")
 

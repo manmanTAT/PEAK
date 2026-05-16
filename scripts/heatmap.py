@@ -315,7 +315,7 @@ if __name__ == "__main__":
 
 """
 SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
-LATENT_NAME="nudity_words_unet.up_blocks.1.attentions.1.pkl"
+LATENT_NAME="nudity_words_coco_unet.up_blocks.1.attentions.1.pkl"
     CUDA_VISIBLE_DEVICES=0,1,2,3 accelerate launch --num_processes 4 scripts/heatmap.py \
     --output_dir "sae-results/${SAE_NAME}/nudity_words" \
     --pipe_checkpoint '../model/stable-diffusion-v1-4' \
@@ -323,7 +323,7 @@ LATENT_NAME="nudity_words_unet.up_blocks.1.attentions.1.pkl"
     --class_latents_path "sae-activations/nudity/${SAE_NAME}/${LATENT_NAME}" \
     --sae_checkpoint "sae-ckpts/${SAE_NAME}" \
     --steps 50 \
-    --percentiles '[99.9]' \
+    --percentiles '[99.98]' \
     --capture_timesteps '[47,30,10,1]' \
     --class_to_visualize 'nudity'
 """

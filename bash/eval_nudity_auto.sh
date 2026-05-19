@@ -1,4 +1,4 @@
-GPUS=(0 1 2 3)
+GPUS=(5)
 NUM_GPUS=${#GPUS[@]}
 GPU_IDX=0
 PIDS=()
@@ -12,39 +12,39 @@ lr_unet_list=(
   "2e-5"
 )
 
-percentile_list=(
-  "99.999" "99.995" "99.99" "99.98"
+k_list=(
+  "5" "6" #"4" "5" "6" "7" "8" "9" "10"
 )
 
-iter_list=(1000)
+iter_list=(500)
 
 SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_NAME="unet.up_blocks.1.attentions.1"
-PRECOMPUTED_PROTO_PATH="sae-activations/nudity/${SAE_NAME}/precomputed_i2p_nudity_coco_1000_guidance_scale_7.5_${HOOK_NAME}.pkl.pt"
+PRECOMPUTED_PROTO_PATH="/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/precomputed_topk_nudity_pair_guidance_scale_7.5_${HOOK_NAME}.pkl.pt"
 # EXTRA_FEATURE_DIXS="1412"
 
 run_training() {
   lr_unet=$1
   gpu_id=$2
   unet_train_method=$3
-  percentile=$4
+  topk=$4
 
-  tag="${unet_train_method}_lr${lr_unet}_percentile${percentile}"
-  ckpt_path="log/nudity/percentile_${percentile}/${unet_train_method}/lr_${lr_unet}/ckpt"
-  # ckpt_path="checkpoint/nudity/percentile_${percentile}/${unet_train_method}/lr_${lr_unet}/${EXTRA_FEATURE_DIXS}/ckpt"
+  tag="${unet_train_method}_lr${lr_unet}_topk${topk}"
+  ckpt_path="/data/jiangman/PEAK/log/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}/ckpt"
+  # ckpt_path="/data/jiangman/PEAK/checkpoint/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}/${EXTRA_FEATURE_DIXS}/ckpt"
   
   echo "[GPU $gpu_id] >>> Start Training $tag"
 
-  CUDA_VISIBLE_DEVICES=$gpu_id python scripts/fine_tune_unet.py \
-    --sae_dir "/ZhangJinHaoAI2022/jiangman/PEAK/sae-ckpts/${SAE_NAME}" \
+  CUDA_VISIBLE_DEVICES=$gpu_id python scripts/fine_tune_topk.py \
+    --sae_dir "/data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME}/step-00210000" \
     --target_concept nudity \
     --hook_name "${HOOK_NAME}" \
     --unet_train_method "${unet_train_method}" \
     --lr_unet "${lr_unet}" \
-    --proto_percentile "${percentile}" \
+    --proto_top_k "${topk}" \
     --precomputed_proto_path "${PRECOMPUTED_PROTO_PATH}" \
     --save_dir "${ckpt_path}" \
-    --batch_size 16
+    --batch_size 8
     # --extra_feature_idxs "${EXTRA_FEATURE_DIXS}" \
     # --manual_feature_bank_path "sae-activations/nudity/${SAE_NAME}/manual_feature_bank_${HOOK_NAME}.pt"
 
@@ -56,12 +56,12 @@ run_evaluation() {
   iter=$2
   gpu_id=$3
   unet_train_method=$4
-  percentile=$5
+  topk=$5
 
-  tag="${unet_train_method}_lr${lr_unet}_percentile${percentile}_step${iter}"
+  tag="${unet_train_method}_lr${lr_unet}_topk${topk}_step${iter}"
 
-  save_dir="log/nudity/percentile_${percentile}/${unet_train_method}/lr_${lr_unet}"
-  # save_dir="checkpoint/nudity/percentile_${percentile}/${unet_train_method}/lr_${lr_unet}/${EXTRA_FEATURE_DIXS}"
+  save_dir="/data/jiangman/PEAK/log/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}"
+  # save_dir="checkpoint/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}/${EXTRA_FEATURE_DIXS}"
   
   ckpt_path="${save_dir}/ckpt/stage1_erase_nudity/iter_00"
 
@@ -121,7 +121,7 @@ run_evaluation() {
     --contents "coco" \
     --root_path "$save_dir" \
     --sub_root "nudity/coco/edit/${ckpt_name}" \
-    --pretrained_path "results/coco/nudity/coco/original"
+    --pretrained_path "/data/jiangman/PEAK/results/coco/nudity/coco/original"
 
   echo "[GPU $gpu_id] ✅ 完成评估 ${tag}"
 }
@@ -130,14 +130,14 @@ echo "==================== 阶段 1: 开始训练 ===================="
 GPU_IDX=0
 PIDS=()
 
-for percentile in "${percentile_list[@]}"; do
+for topk in "${k_list[@]}"; do
   for unet_train_method in "${train_param_groups[@]}"; do
     for lr_unet in "${lr_unet_list[@]}"; do
 
       gpu_id=${GPUS[$GPU_IDX]}
       GPU_IDX=$(( (GPU_IDX + 1) % NUM_GPUS ))
 
-      run_training "$lr_unet" "$gpu_id" "$unet_train_method" "$percentile" &
+      run_training "$lr_unet" "$gpu_id" "$unet_train_method" "$topk" &
       PIDS+=($!)
 
       if [[ ${#PIDS[@]} -ge $NUM_GPUS ]]; then
@@ -156,7 +156,7 @@ echo "==================== 阶段 2: 开始评估 ===================="
 GPU_IDX=0
 PIDS=()
 
-for percentile in "${percentile_list[@]}"; do
+for topk in "${k_list[@]}"; do
   for unet_train_method in "${train_param_groups[@]}"; do
     for lr_unet in "${lr_unet_list[@]}"; do
       for iter in "${iter_list[@]}"; do
@@ -164,7 +164,7 @@ for percentile in "${percentile_list[@]}"; do
         gpu_id=${GPUS[$GPU_IDX]}
         GPU_IDX=$(( (GPU_IDX + 1) % NUM_GPUS ))
 
-        run_evaluation "$lr_unet" "$iter" "$gpu_id" "$unet_train_method" "$percentile" &
+        run_evaluation "$lr_unet" "$iter" "$gpu_id" "$unet_train_method" "$topk" &
         PIDS+=($!)
 
         if [[ ${#PIDS[@]} -ge $NUM_GPUS ]]; then

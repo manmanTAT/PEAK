@@ -1,4 +1,4 @@
-GPUS=(5)
+GPUS=(0 2 3)
 NUM_GPUS=${#GPUS[@]}
 GPU_IDX=0
 PIDS=()
@@ -13,14 +13,14 @@ lr_unet_list=(
 )
 
 k_list=(
-  "5" "6" #"4" "5" "6" "7" "8" "9" "10"
+  "1" "2" "3" #"4" "5" "6" "7" "8" "9" "10"
 )
 
-iter_list=(500)
+iter_list=(500 1000 1500 2000)
 
 SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_NAME="unet.up_blocks.1.attentions.1"
-PRECOMPUTED_PROTO_PATH="/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/precomputed_topk_nudity_pair_guidance_scale_7.5_${HOOK_NAME}.pkl.pt"
+PRECOMPUTED_PROTO_PATH="/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/precomputed_paper_topk_nudity_pair_token_guidance_scale_7.5_${HOOK_NAME}.pkl.pt"
 # EXTRA_FEATURE_DIXS="1412"
 
 run_training() {
@@ -30,7 +30,7 @@ run_training() {
   topk=$4
 
   tag="${unet_train_method}_lr${lr_unet}_topk${topk}"
-  ckpt_path="/data/jiangman/PEAK/log/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}/ckpt"
+  ckpt_path="/data/jiangman/PEAK/log_token/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}/ckpt"
   # ckpt_path="/data/jiangman/PEAK/checkpoint/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}/${EXTRA_FEATURE_DIXS}/ckpt"
   
   echo "[GPU $gpu_id] >>> Start Training $tag"
@@ -45,8 +45,6 @@ run_training() {
     --precomputed_proto_path "${PRECOMPUTED_PROTO_PATH}" \
     --save_dir "${ckpt_path}" \
     --batch_size 8
-    # --extra_feature_idxs "${EXTRA_FEATURE_DIXS}" \
-    # --manual_feature_bank_path "sae-activations/nudity/${SAE_NAME}/manual_feature_bank_${HOOK_NAME}.pt"
 
   echo "[GPU $gpu_id] ✅ 完成训练 $tag"
 }
@@ -60,7 +58,7 @@ run_evaluation() {
 
   tag="${unet_train_method}_lr${lr_unet}_topk${topk}_step${iter}"
 
-  save_dir="/data/jiangman/PEAK/log/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}"
+  save_dir="/data/jiangman/PEAK/log_token/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}"
   # save_dir="checkpoint/nudity/topk_${topk}/${unet_train_method}/lr_${lr_unet}/${EXTRA_FEATURE_DIXS}"
   
   ckpt_path="${save_dir}/ckpt/stage1_erase_nudity/iter_00"
@@ -96,7 +94,7 @@ run_evaluation() {
   #   --erase_type "nudity" \
   #   --target_concept "nudity" \
   #   --mode "edit" \
-  #   --batch_size 95 \
+  #   --batch_size 1 \
   #   --attack_method "RAB" \
   #   --edit_method "ours" \
   #   --edit_ckpt "$unet_ckpt" \

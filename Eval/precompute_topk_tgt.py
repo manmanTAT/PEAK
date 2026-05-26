@@ -8,9 +8,11 @@
 
 """
 {
-    "target_concept": "nudity",
-    "score_type": "sum_diff",
-    "positive_only": False,
+    "target_concept": str,
+    "score_type": str,
+    "proto_value_type": str,
+    "lambda_other": float,
+    "positive_only": bool,
     "top_ks": {
         "32": {
             0: {
@@ -55,20 +57,11 @@ def ensure_tensor_dict(concept_latents_dict):
     return out
 
 
-def compute_feature_importance_sum_diff(
+def compute_feature_stats(
     concept_latents_dict,
     target_concept,
     timestep,
 ):
-    """
-    每个 timestep 计算：
-        feature_scores = target_sum - others_sum
-
-    concept_latents_dict[class_name]: [N, T, F]
-    返回:
-        feature_scores: [F]
-    """
-
     if target_concept not in concept_latents_dict:
         raise ValueError(
             f"target_concept '{target_concept}' not found. "
@@ -77,11 +70,14 @@ def compute_feature_importance_sum_diff(
 
     target_latents = concept_latents_dict[target_concept][:, timestep, :].float()
     target_sum = target_latents.sum(dim=0)  # [F]
+    target_mean = target_latents.mean(dim=0)
 
     other_concepts = [k for k in concept_latents_dict.keys() if k != target_concept]
 
     if len(other_concepts) == 0:
-        return target_sum
+        other_sum = torch.zeros_like(target_sum)
+        other_mean = torch.zeros_like(target_mean)
+        return target_sum, target_mean, other_sum, other_mean
 
     other_latents = torch.cat(
         [
@@ -91,9 +87,47 @@ def compute_feature_importance_sum_diff(
         dim=0,
     )
     other_sum = other_latents.sum(dim=0)  # [F]
+    other_mean = other_latents.mean(dim=0)
+    return target_sum, target_mean, other_sum, other_mean
 
-    feature_scores = target_sum - other_sum
-    return feature_scores
+def compute_feature_scores(target_sum, target_mean, other_sum, other_mean, score_type, lambda_other=1.0, eps=1e-8):
+    if score_type == "sum_diff":
+        return target_sum - other_sum
+    if score_type == "mean_diff":
+        return target_mean - other_mean
+    if score_type == "ratio":
+        return target_mean / (other_mean + eps)
+    if score_type == "specificity":
+        return target_mean - lambda_other * other_mean
+    if score_type == "target_only":
+        return target_mean
+    raise ValueError(f"Unknown score_type={score_type}")
+
+def compute_proto_values(
+    target_sum,
+    target_mean,
+    other_sum,
+    other_mean,
+    feature_scores,
+    feature_idxs,
+    proto_value_type,
+    eps=1e-8,
+):
+    if proto_value_type == "target_sum":
+        return target_sum[feature_idxs]
+    if proto_value_type == "target_mean":
+        return target_mean[feature_idxs]
+    if proto_value_type == "diff_score":
+        return feature_scores[feature_idxs]
+    if proto_value_type == "positive_diff_score":
+        return feature_scores[feature_idxs].clamp(min=0)
+    if proto_value_type == "binary":
+        return torch.ones_like(feature_scores[feature_idxs])
+    if proto_value_type == "zscore_diff":
+        diff = target_mean - other_mean
+        z = (diff - diff.mean()) / (diff.std(unbiased=False) + eps)
+        return z[feature_idxs].clamp(min=0)
+    raise ValueError(f"Unknown proto_value_type={proto_value_type}")
 
 
 @torch.no_grad()
@@ -102,6 +136,10 @@ def precompute_one_topk(
     target_concept,
     top_k,
     positive_only=False,
+    score_type="sum_diff",
+    proto_value_type="target_sum",
+    lambda_other=1.0,
+    eps=1e-8,
 ):
     """
     每个 timestep 取 feature_scores 最大的 top_k 个 feature。
@@ -130,10 +168,19 @@ def precompute_one_topk(
     result = {}
 
     for timestep_idx in range(num_steps):
-        feature_scores = compute_feature_importance_sum_diff(
+        target_sum, target_mean, other_sum, other_mean = compute_feature_stats(
             concept_latents_dict=concept_latents_dict,
             target_concept=target_concept,
             timestep=timestep_idx,
+        )
+        feature_scores = compute_feature_scores(
+            target_sum=target_sum,
+            target_mean=target_mean,
+            other_sum=other_sum,
+            other_mean=other_mean,
+            score_type=score_type,
+            lambda_other=lambda_other,
+            eps=eps,
         ).float()  # [F]
 
         if positive_only:
@@ -159,14 +206,18 @@ def precompute_one_topk(
             )
             threshold = float(selected_scores[-1].item())
 
-        target_latents = concept_latents_dict[target_concept][:, timestep_idx, :].float()
-        target_sum_acts = target_latents.sum(dim=0)  # [F]
+        feature_vals = compute_proto_values(
+            target_sum=target_sum,
+            target_mean=target_mean,
+            other_sum=other_sum,
+            other_mean=other_mean,
+            feature_scores=feature_scores,
+            feature_idxs=feature_idxs,
+            proto_value_type=proto_value_type,
+            eps=eps,
+        )
 
-        # proto_tgt 的值仍然用 target concept 自身的激活强度。
-        # 这里改成 sum，对齐你的“计算 sum 然后 diff 然后 top”的要求。
-        feature_vals = target_sum_acts[feature_idxs]
-
-        proto_tgt = torch.zeros_like(target_sum_acts, dtype=torch.float32)
+        proto_tgt = torch.zeros_like(target_sum, dtype=torch.float32)
         proto_tgt[feature_idxs] = feature_vals
 
         if proto_tgt.abs().sum() > 0:
@@ -178,6 +229,12 @@ def precompute_one_topk(
             "timestep_idx": int(timestep_idx),
             "top_k": int(top_k),
             "threshold": float(threshold),
+            "score_type": score_type,
+            "proto_value_type": proto_value_type,
+            "target_sum": target_sum.cpu(),
+            "target_mean": target_mean.cpu(),
+            "other_sum": other_sum.cpu(),
+            "other_mean": other_mean.cpu(),
             "feature_scores": feature_scores.cpu(),
             "feature_idxs": feature_idxs.cpu(),
             "feature_vals": feature_vals.cpu(),
@@ -212,6 +269,20 @@ def main():
     parser.add_argument("--target_concept", type=str, default="nudity")
     parser.add_argument("--top_ks", type=parse_top_ks, default=[32])
     parser.add_argument("--save_path", type=str, required=True)
+    parser.add_argument(
+        "--score_type",
+        type=str,
+        default="sum_diff",
+        choices=["sum_diff", "mean_diff", "ratio", "specificity", "target_only"],
+    )
+    parser.add_argument(
+        "--proto_value_type",
+        type=str,
+        default="target_sum",
+        choices=["target_sum", "target_mean", "diff_score", "positive_diff_score", "binary", "zscore_diff"],
+    )
+    parser.add_argument("--lambda_other", type=float, default=1.0)
+    parser.add_argument("--eps", type=float, default=1e-8)
 
     parser.add_argument(
         "--positive_only",
@@ -240,10 +311,14 @@ def main():
     print("Target shape:", concept_latents_dict[args.target_concept].shape)
     print("Top ks:", args.top_ks)
     print("positive_only:", args.positive_only)
+    print("score_type:", args.score_type)
+    print("proto_value_type:", args.proto_value_type)
 
     all_result = {
         "target_concept": args.target_concept,
-        "score_type": "sum_diff",
+        "score_type": args.score_type,
+        "proto_value_type": args.proto_value_type,
+        "lambda_other": float(args.lambda_other),
         "positive_only": bool(args.positive_only),
         "top_ks": {},
     }
@@ -254,6 +329,10 @@ def main():
             target_concept=args.target_concept,
             top_k=top_k,
             positive_only=args.positive_only,
+            score_type=args.score_type,
+            proto_value_type=args.proto_value_type,
+            lambda_other=args.lambda_other,
+            eps=args.eps,
         )
 
     save_dir = os.path.dirname(args.save_path)
@@ -273,10 +352,10 @@ SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_POINT="unet.up_blocks.1.attentions.1"
 SAE_LATENT_NAME="nudity_pair_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl"
 
-python Eval/precompute_topk_tgt.py \
+CUDA_VISIBLE_DEVICES=4 python Eval/precompute_topk_tgt.py \
   --latents_path "/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/${SAE_LATENT_NAME}" \
   --target_concept nudity \
-  --top_ks "1,2,3,4,5,6,7,8,9,10" \
+  --top_ks "1,2,3,4,5,6,7,8,9,10,32" \
   --positive_only \
   --save_path "/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/precomputed_topk_${SAE_LATENT_NAME}.pt"
 """

@@ -86,7 +86,7 @@ def resolve_attack(csv_root, attack_method,save_root):
 def main():
 
     parser = argparse.ArgumentParser()
-    parser.add_argument('--sd_ckpt', type=str, default="../model/stable-diffusion-v1-4")
+    parser.add_argument('--sd_ckpt', type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
     parser.add_argument('--guidance_scale', type=float, default=7.5)

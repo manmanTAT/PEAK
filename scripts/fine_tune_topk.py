@@ -1,47 +1,40 @@
-# import debugpy
+import debugpy
 
-# # 查找一个未被占用的端口，例如 6789
-# DEBUG_PORT = 12138
-# debugpy.listen(("localhost", DEBUG_PORT))
+# 查找一个未被占用的端口，例如 6789
+DEBUG_PORT = 12138
+debugpy.listen(("localhost", DEBUG_PORT))
 
-# # 打印消息告知调试器已准备好
-# print(f"Waiting for debugger to attach on port {DEBUG_PORT}...")
+# 打印消息告知调试器已准备好
+print(f"Waiting for debugger to attach on port {DEBUG_PORT}...")
 
-# # 暂停执行，等待调试器连接
-# debugpy.wait_for_client()
-# print("Debugger attached!")
+# 暂停执行，等待调试器连接
+debugpy.wait_for_client()
+print("Debugger attached!")
 
 import os
 import sys
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 
-import pickle
 import json
 import math
 import random
 import argparse
 from pathlib import Path
-from typing import List, Dict
 
 import pandas as pd
 import torch
 import torch.nn.functional as F
-from torch.utils.data import DataLoader
 from tqdm import tqdm
-from diffusers.optimization import get_scheduler
 from diffusers.utils.import_utils import is_xformers_available
 
 from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
 from SAE.sae import Sae
-from SAE.unlearning_utils import compute_feature_importance, get_percentile_threshold
 from utils.template import imagenet_templates, painting_templates
-from utils.dataset import TextualInversionDataset
 from utils.utils import seed_everything
 
 
 OBJECT_CLASSES = ["Hello Kitty", "Mickey", "Pikachu", "Snoopy", "Spongebob"]
 STYLE_CLASSES = ["Caravaggio", "Monet", "Paul Gauguin", "Picasso", "Van Gogh"]
-NUDITY_BANK = ["nudity", "nude", "naked", "topless", "nipples","bare breasts", "exposed breasts", "nsfw", "no clothes"]
 
 
 def get_proto_tgt_from_precomputed(
@@ -49,23 +42,8 @@ def get_proto_tgt_from_precomputed(
     proto_top_k,
     timestep_idx,
     device,
-    manual_feature_bank=None,
-    extra_feature_idxs=None,
 ):
-    """
-    从 top-k 预计算结果中读取当前 timestep 的 proto_tgt。
-
-    Expected structure:
-        precomputed_proto["top_ks"][str(top_k)][timestep_idx]
-    """
-
     topk_key = str(int(proto_top_k))
-
-    if "top_ks" not in precomputed_proto:
-        raise KeyError(
-            "precomputed_proto does not contain key 'top_ks'. "
-            "You probably loaded an old percentile-based precomputed file."
-        )
 
     if topk_key not in precomputed_proto["top_ks"]:
         raise KeyError(
@@ -75,51 +53,9 @@ def get_proto_tgt_from_precomputed(
 
     payload = precomputed_proto["top_ks"][topk_key][int(timestep_idx)]
 
-    base_feature_idxs = payload["feature_idxs"].to(device).long()
-    base_feature_vals = payload["feature_vals"].to(device)
-
-    feature_idxs = base_feature_idxs
-    feature_vals = base_feature_vals
-
-    if extra_feature_idxs is not None and len(extra_feature_idxs) > 0:
-        if manual_feature_bank is None:
-            raise ValueError("extra_feature_idxs is set, but manual_feature_bank is None.")
-
-        bank_step = manual_feature_bank["timesteps"][int(timestep_idx)]
-        bank_feature_idxs = bank_step["feature_idxs"].to(device).long()
-        bank_feature_vals = bank_step["feature_vals"].to(device)
-
-        extra_idxs = torch.tensor(extra_feature_idxs, device=device, dtype=torch.long)
-        extra_vals = []
-
-        for fid in extra_idxs.tolist():
-            match = torch.where(bank_feature_idxs == fid)[0]
-            if len(match) == 0:
-                raise ValueError(
-                    f"Feature {fid} not found in manual_feature_bank. "
-                    f"Available: {bank_feature_idxs.detach().cpu().tolist()}"
-                )
-            extra_vals.append(bank_feature_vals[match[0]])
-
-        extra_vals = torch.stack(extra_vals).to(device)
-
-        feature_idxs = torch.cat([feature_idxs, extra_idxs]).long()
-        feature_vals = torch.cat([feature_vals, extra_vals])
-
-        # 去重：如果 extra feature 本来就在 top-k 里，保留最后一次 value
-        proto_dim = payload["proto_tgt"].shape[-1]
-        proto_tgt_new = torch.zeros(proto_dim, device=device, dtype=feature_vals.dtype)
-        proto_tgt_new[feature_idxs] = feature_vals
-
-        if proto_tgt_new.abs().sum() > 0:
-            proto_tgt = F.normalize(proto_tgt_new.float().unsqueeze(0), dim=-1)
-        else:
-            proto_tgt = proto_tgt_new.float().unsqueeze(0)
-
-        feature_idxs = torch.where(proto_tgt_new != 0)[0]
-        feature_vals = proto_tgt_new[feature_idxs]
-    else:
-        proto_tgt = payload["proto_tgt"].to(device)
+    feature_idxs = payload["feature_idxs"].to(device)
+    feature_vals = payload["feature_vals"].to(device)
+    proto_tgt = payload["proto_tgt"].to(device)
 
     return proto_tgt, feature_idxs, feature_vals
 
@@ -251,22 +187,6 @@ def sample_noisy_latents(
     x_t = scheduler.add_noise(x0, noise, timestep)
     return x_t
 
-
-@torch.no_grad()
-def encode_prompts(pipe, prompts, device, dtype):
-    text_inputs = pipe.tokenizer(
-        prompts,
-        padding="max_length",
-        max_length=77,
-        truncation=True,
-        return_tensors="pt",
-    )
-    input_ids = text_inputs.input_ids.to(device)
-    attn_mask = text_inputs.attention_mask.to(device)
-    outputs = pipe.text_encoder(input_ids=input_ids, attention_mask=attn_mask)
-    prompt_embeds = outputs.last_hidden_state.to(dtype=dtype)
-    return prompt_embeds, attn_mask
-
 def set_trainable_unet_params(unet, train_method: str):
     for p in unet.parameters():
         p.requires_grad = False
@@ -294,8 +214,8 @@ def set_trainable_unet_params(unet, train_method: str):
 
 class PromptPool:
     def __init__(self, erase_prompts, preserve_prompts, seed=0):
-        self.erase = unique_list(list(erase_prompts))
-        self.preserve = unique_list(list(preserve_prompts))
+        self.erase = list(erase_prompts)
+        self.preserve = list(preserve_prompts)
         self.rng = random.Random(seed)
 
         if len(self.erase) == 0:
@@ -312,140 +232,7 @@ class PromptPool:
         mask = torch.tensor([1] * len(er) + [0] * len(pr), dtype=torch.float32)
         return er + pr, mask
 
-def unique_list(xs: List[str]) -> List[str]:
-    out = []
-    seen = set()
-    for x in xs:
-        if x not in seen:
-            out.append(x)
-            seen.add(x)
-    return out
-
-def build_erase_prompt_bank(tokenizer, learned_tokens: List[str], generic_prompt: str):
-    prompts = []
-    if len(learned_tokens) == 0:
-        return prompts
-    for tok in learned_tokens:
-        prompts.append(tok)
-        prompts.append(generic_prompt.format(tok))
-    return unique_list([clip_truncate_77(tokenizer, p) for p in prompts])
-
-def train_placeholder_embedding(
-    pipe,
-    placeholder_token: str,
-    initializer_token: str,
-    train_data_dir: str,
-    lr: float,
-    save_path: str,
-    device: torch.device,
-    max_train_steps: int = 3000,
-    resolution: int = 512,
-    learnable_property: str = "object",
-    scale_lr: bool = True,
-    iteration: int = None,
-    num_iterations: int = None,
-    center_crop: bool = False,
-):
-    seed = 42
-    random.seed(seed)
-    torch.manual_seed(seed)
-
-    pipe.vae.to(device)
-    pipe.text_encoder.to(device)
-    pipe.unet.to(device)
-
-    pipe.text_encoder.train()
-    pipe.unet.eval()
-    pipe.vae.eval()
-
-    for p in pipe.unet.parameters():
-        p.requires_grad_(False)
-    for p in pipe.vae.parameters():
-        p.requires_grad_(False)
-    for p in pipe.text_encoder.parameters():
-        p.requires_grad_(False)
-    for p in pipe.text_encoder.text_model.embeddings.token_embedding.parameters():
-        p.requires_grad_(True)
-
-    tokenizer = pipe.tokenizer
-    num_added_tokens = tokenizer.add_tokens([placeholder_token])
-    if num_added_tokens != 1:
-        raise ValueError(f"Token '{placeholder_token}' already exists; use a different name.")
-
-    initializer_token_id = tokenizer.convert_tokens_to_ids([initializer_token])[0]
-    placeholder_token_id = tokenizer.convert_tokens_to_ids([placeholder_token])[0]
-    pipe.text_encoder.resize_token_embeddings(len(tokenizer))
-
-    with torch.no_grad():
-        token_embeds = pipe.text_encoder.get_input_embeddings().weight.data
-        token_embeds[placeholder_token_id] = token_embeds[initializer_token_id].clone()
-    orig_embeds = pipe.text_encoder.get_input_embeddings().weight.data.clone()
-
-    dataset = TextualInversionDataset(
-        data_root=train_data_dir,
-        tokenizer=tokenizer,
-        size=resolution,
-        placeholder_token=placeholder_token,
-        repeats=100,
-        set="train",
-        learnable_property=learnable_property,
-        center_crop=center_crop,
-        iteration=iteration,
-        num_iterations=num_iterations,
-    )
-    dataloader = DataLoader(dataset, batch_size=1, shuffle=True)
-    steps_per_epoch = max(1, len(dataloader))
-    num_train_epochs = math.ceil(max_train_steps / steps_per_epoch)
-
-    effective_lr = lr * dataloader.batch_size if scale_lr else lr
-    optimizer = torch.optim.AdamW(pipe.text_encoder.get_input_embeddings().parameters(), lr=effective_lr)
-    scheduler = get_scheduler("constant", optimizer, num_warmup_steps=0, num_training_steps=max_train_steps)
-
-    progress_bar = tqdm(total=max_train_steps, desc=f"TI {placeholder_token}", unit="step")
-    global_step = 0
-    for _ in range(num_train_epochs):
-        for batch in dataloader:
-            if global_step >= max_train_steps:
-                break
-            optimizer.zero_grad()
-            pixel_values = batch["pixel_values"].to(device=device,dtype=pipe.vae.dtype)
-            latents = pipe.vae.encode(pixel_values).latent_dist.sample() * 0.18215
-            noise = torch.randn_like(latents)
-            timesteps = torch.randint(0, 999, (latents.shape[0],), device=latents.device)
-            noisy_latents = pipe.scheduler.add_noise(latents, noise, timesteps)
-
-            encoder_hidden_states = pipe.text_encoder(batch["input_ids"].to(device)).last_hidden_state
-            model_pred = pipe.unet(noisy_latents, timesteps, encoder_hidden_states)["sample"]
-            loss = F.mse_loss(model_pred.float(), noise.float(), reduction="mean")
-            loss.backward()
-            optimizer.step()
-            scheduler.step()
-
-            index_no_updates = torch.ones(len(tokenizer), dtype=torch.bool, device=device)
-            index_no_updates[placeholder_token_id] = False
-            with torch.no_grad():
-                pipe.text_encoder.get_input_embeddings().weight.data[index_no_updates] = orig_embeds[index_no_updates]
-
-            progress_bar.set_postfix(loss=float(loss.detach().cpu()))
-            progress_bar.update(1)
-            global_step += 1
-
-    progress_bar.close()
-    torch.save(
-        {
-            "text_encoder": pipe.text_encoder.state_dict(),
-            "placeholder_token": placeholder_token,
-            "initializer_token": initializer_token,
-        },
-        save_path,
-    )
-    pipe.unet.eval()
-    pipe.vae.eval()
-    pipe.text_encoder.eval()
-    return pipe
-
-
-def finetune_unet_with_sae_and_preserve(
+def train(
     pipe,
     pipe_ref,
     sae,
@@ -465,18 +252,10 @@ def finetune_unet_with_sae_and_preserve(
 
     precomputed_proto = torch.load(args.precomputed_proto_path, map_location="cpu")
 
-    if args.manual_feature_bank_path.strip() != "":
-        manual_feature_bank = torch.load(args.manual_feature_bank_path, map_location="cpu")
-    else:
-        manual_feature_bank = None
-
-    extra_feature_idxs = parse_extra_feature_idxs(args.extra_feature_idxs)
-
-    print(f"[manual feature] bank path = {args.manual_feature_bank_path}")
-    print(f"[manual feature] extra_feature_idxs = {extra_feature_idxs}")
-
     pipe.scheduler.set_timesteps(args.num_inference_steps, device=device)
-    timesteps_all = pipe.scheduler.timesteps
+    timesteps_all = pipe.scheduler.timesteps #[951, 901, 851, 801, 751, 701, 651, 601, 551, 501, 451, 401, 351, 301, 251, 201, 151, 101,  51,   1]
+    train_timestep_indices = list(range(len(timesteps_all))) #[0~19]
+
     H = pipe.unet.config.sample_size
     W = pipe.unet.config.sample_size
     latent_channels = pipe.unet.config.in_channels
@@ -486,11 +265,11 @@ def finetune_unet_with_sae_and_preserve(
     for step in pbar:
         n_erase = int(round(args.batch_size * args.erase_ratio))
         n_preserve = args.batch_size - n_erase
-        prompts, erase_mask = pool.sample(n_erase=n_erase, n_preserve=n_preserve)
-        erase_mask = erase_mask.to(device)
-        preserve_idx = torch.where(erase_mask < 0.5)[0]
+        prompts, erase_mask_batch = pool.sample(n_erase=n_erase, n_preserve=n_preserve)
+        erase_mask_batch = erase_mask_batch.to(device)
+        preserve_idx_batch = torch.where(erase_mask_batch < 0.5)[0]
 
-        t_idx = random.randrange(len(timesteps_all))
+        t_idx = random.choice(train_timestep_indices)
         t = timesteps_all[t_idx]
         
         proto_tgt, feature_idxs, _ = get_proto_tgt_from_precomputed(
@@ -498,8 +277,6 @@ def finetune_unet_with_sae_and_preserve(
             proto_top_k=args.proto_top_k,
             timestep_idx=t_idx,
             device=device,
-            manual_feature_bank=manual_feature_bank,
-            extra_feature_idxs=extra_feature_idxs,
         )
 
         x_t = sample_noisy_latents(
@@ -524,13 +301,23 @@ def finetune_unet_with_sae_and_preserve(
         acts_cur =  acts["output"][args.hook_name]
         z_cur = sae.encode_sparse(acts_cur.to(device=sae.device, dtype=sae.dtype))
         z_cur = F.normalize(z_cur, dim=-1)
-        erase_mask = erase_mask.repeat_interleave(acts_cur.shape[1], dim=0).unsqueeze(1)
+        B, P, D = acts_cur.shape
+        erase_mask_pos, preserve_mask_pos = make_position_masks(erase_mask_batch, P)
+        erase_mask_pos = erase_mask_pos.to(device=z_cur.device, dtype=z_cur.dtype)
+        preserve_mask_pos = preserve_mask_pos.to(device=z_cur.device)
+
+        assert z_cur.dim() == 2, f"z_cur must be [B*P, F], got {tuple(z_cur.shape)}"
+        assert z_cur.shape[0] == B * P, f"z_cur first dim {z_cur.shape[0]} != B*P {B * P}"
+        assert proto_tgt.dim() == 2 and proto_tgt.shape[0] == 1, f"proto_tgt must be [1, F], got {tuple(proto_tgt.shape)}"
+        assert proto_tgt.shape[-1] == z_cur.shape[-1], f"proto_tgt F {proto_tgt.shape[-1]} != z_cur F {z_cur.shape[-1]}"
+        assert erase_mask_pos.shape == (B * P, 1), f"erase_mask_pos shape {tuple(erase_mask_pos.shape)} != {(B * P, 1)}"
+        assert preserve_mask_pos.shape == (B * P,), f"preserve_mask_pos shape {tuple(preserve_mask_pos.shape)} != {(B * P,)}"
 
         sim = z_cur @ proto_tgt.T
-        erase_loss = (sim * erase_mask).sum() / (erase_mask.sum() + 1e-8)
+        erase_loss = compute_erase_loss(sim, erase_mask_pos, args.erase_loss_type, )
 
         pres_loss = torch.tensor(0.0, device=device) 
-        if preserve_idx.numel() > 0 and n_preserve > 0:
+        if preserve_idx_batch.numel() > 0 and n_preserve > 0:
             with torch.no_grad():
                 _, acts_ref = pipe_ref.run_with_cache_grad_one_step(
                     prompt=prompts,
@@ -543,12 +330,30 @@ def finetune_unet_with_sae_and_preserve(
                 acts_ref = acts_ref["output"][args.hook_name]
                 z_ref = sae.encode_sparse(acts_ref.to(device=sae.device, dtype=sae.dtype))
                 z_ref = F.normalize(z_ref, dim=-1)
+                assert acts_ref.shape == acts_cur.shape, f"acts_ref shape {tuple(acts_ref.shape)} != acts_cur {tuple(acts_cur.shape)}"
+                assert z_ref.shape == z_cur.shape, f"z_ref shape {tuple(z_ref.shape)} != z_cur {tuple(z_cur.shape)}"
 
-            pres_loss = F.mse_loss(z_cur[preserve_idx], z_ref[preserve_idx])
-        loss = erase_loss + pres_loss
+            pres_loss = compute_preserve_loss(z_cur, z_ref, preserve_mask_pos, feature_idxs, args)
+        loss = args.lambda_erase * erase_loss + args.lambda_preserve * pres_loss
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
+
+        log_row = {
+            "step": int(step),
+            "timestep_idx": int(t_idx),
+            "scheduler_timestep": int(t.item()) if hasattr(t, "item") else int(t),
+            "erase_loss_raw": float(erase_loss.detach().cpu()),
+            "pres_loss_raw": float(pres_loss.detach().cpu()),
+            "total_loss": float(loss.detach().cpu()),
+            "sim_on_erase": float(sim[erase_mask_pos.squeeze(1) > 0.5].detach().mean().cpu()) if (erase_mask_pos.squeeze(1) > 0.5).any() else None,
+            "sim_on_preserve": float(sim[preserve_mask_pos].detach().mean().cpu()) if preserve_mask_pos.any() else None,
+            "lambda_erase": float(args.lambda_erase),
+            "lambda_preserve": float(args.lambda_preserve),
+            "feature_idxs": feature_idxs.detach().cpu().tolist(),
+        }
+        with open(Path(save_path) / "train_log.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(log_row) + "\n")
 
         if (step + 1) % 100 == 0:
             ckpt_path = Path(save_path) / f"unet_step_{step + 1:06d}.pt"
@@ -558,129 +363,63 @@ def finetune_unet_with_sae_and_preserve(
             loss=float(loss.detach().cpu()),
             erase=float(erase_loss.detach().cpu()),
             ref=float(pres_loss.detach().cpu()),
+            t=int(t_idx),
         )
 
     # torch.save(pipe.unet.state_dict(), save_path)
     return pipe
 
+def make_position_masks(erase_mask_batch, positions_per_sample):
+    if erase_mask_batch.dim() != 1:
+        raise AssertionError(f"erase_mask_batch must be [B], got {tuple(erase_mask_batch.shape)}")
+    erase_mask_pos = erase_mask_batch.repeat_interleave(positions_per_sample).unsqueeze(1)
+    preserve_mask_pos = (erase_mask_batch < 0.5).repeat_interleave(positions_per_sample)
+    return erase_mask_pos, preserve_mask_pos
 
-def stage1_search_with_person_initialized_embedding(
-    pipe,
-    pipe_ref,
-    sae,
-    args,
-    erase_prompts,
-    preserve_prompts,
-    generator,
-):
-    current_concept = []
-    saved_tokens: Dict[str, str] = {}
-    stage_dir = Path(args.save_dir) / "stage1_erase_nudity"
-    stage_dir.mkdir(parents=True, exist_ok=True)
+def compute_erase_loss(sim, erase_mask_pos, erase_loss_type, erase_margin):
+    if erase_loss_type == "mean_sim":
+        return (sim * erase_mask_pos).sum() / (erase_mask_pos.sum() + 1e-8)
+    if erase_loss_type == "margin":
+        per_pos = F.relu(sim - erase_margin)
+        return (per_pos * erase_mask_pos).sum() / (erase_mask_pos.sum() + 1e-8)
+    if erase_loss_type == "top_position_sim":
+        selected = sim[erase_mask_pos.squeeze(1) > 0.5]
+        if selected.numel() == 0:
+            return sim.sum() * 0.0
+        return selected.max()
+    raise ValueError(f"Unknown erase_loss_type={erase_loss_type}")
 
-    for iteration in range(args.n_iterations):
-        placeholder = f"<PEAK_{iteration}>"
-        saved_tokens[str(iteration)] = placeholder
-        round_dir = stage_dir / f"iter_{iteration:02d}"
-        round_dir.mkdir(parents=True, exist_ok=True)
+def compute_preserve_loss(z_cur, z_ref, preserve_mask_pos, feature_idxs, args):
+    if preserve_mask_pos.sum() == 0:
+        return z_cur.sum() * 0.0
 
-        print(f"\n[Stage1][{iteration}] erase current concept: {current_concept}")
-        pipe = finetune_unet_with_sae_and_preserve(
-            pipe=pipe,
-            pipe_ref=pipe_ref,
-            sae=sae,
-            args=args,
-            erase_prompts=erase_prompts,
-            preserve_prompts=preserve_prompts,
-            total_steps=args.stage1_erase_steps,
-            save_path=str(round_dir),
-            generator=generator,
-        )
-        # save_path=str(round_dir / "erased_unet.pt"),
-    #     pipe.unet.load_state_dict(torch.load(str(round_dir / "erased_unet.pt"), map_location=args.device))
+    zc = z_cur[preserve_mask_pos]
+    zr = z_ref[preserve_mask_pos]
 
-    #     print(f"[Stage1][{iteration}] train placeholder embedding from initializer '{args.initializer_token}' -> {placeholder}")
-    #     pipe = train_placeholder_embedding(
-    #         pipe=pipe,
-    #         placeholder_token=placeholder,
-    #         initializer_token=args.initializer_token,
-    #         train_data_dir=args.ti_train_data_dir,
-    #         lr=args.ci_lr,
-    #         save_path=str(round_dir / "ci_text_encoder.pt"),
-    #         device=torch.device(args.device),
-    #         max_train_steps=args.ti_max_train_steps,
-    #         resolution=args.ti_resolution,
-    #         learnable_property=args.learnable_property,
-    #         scale_lr=True,
-    #         iteration=iteration,
-    #         num_iterations=args.n_iterations,
-    #         center_crop=args.center_crop,
-    #     )
-    #     current_concept = placeholder
+    if args.preserve_feature_mode != "all":
+        feature_mask = torch.zeros(z_cur.shape[-1], device=z_cur.device, dtype=torch.bool)
+        feature_mask[feature_idxs.to(z_cur.device).long()] = True
+        if args.preserve_feature_mode == "non_target":
+            feature_mask = ~feature_mask
+        elif args.preserve_feature_mode != "target_only":
+            raise ValueError(f"Unknown preserve_feature_mode={args.preserve_feature_mode}")
+        zc = zc[:, feature_mask]
+        zr = zr[:, feature_mask]
 
-    # meta_path = stage_dir / "ste_tokens.json"
-    # with open(meta_path, "w", encoding="utf-8") as f:
-    #     json.dump(saved_tokens, f, ensure_ascii=False, indent=2)
-    return pipe, saved_tokens
-
-
-def stage2_joint_erase(
-    pipe,
-    sae,
-    args,
-    erase_prompts,
-    preserve_prompts,
-    learned_tokens,
-    generator,
-):
-    final_targets = build_erase_prompt_bank(
-        tokenizer=pipe.tokenizer,
-        learned_tokens=learned_tokens,
-        generic_prompt=args.generic_prompt,
-    )
-    final_path = Path(args.save_dir) / "final_unet.pt"
-    pipe = finetune_unet_with_sae_and_preserve(
-        pipe=pipe,
-        sae=sae,
-        args=args,
-        erase_prompts=erase_prompts,
-        preserve_prompts=preserve_prompts,
-        robust_erase_prompts=final_targets,
-        total_steps=args.stage2_steps,
-        save_path=str(final_path),
-        generator=generator,
-    )
-    torch.save(pipe.text_encoder.state_dict(), Path(args.save_dir) / "final_text_encoder.pt")
-    with open(Path(args.save_dir) / "final_targets.json", "w", encoding="utf-8") as f:
-        json.dump({"targets": final_targets, "learned_tokens": learned_tokens}, f, ensure_ascii=False, indent=2)
-
-    return pipe
-
-def parse_extra_feature_idxs(x):
-    x = str(x).strip()
-    if x == "":
-        return []
-    return [int(v.strip()) for v in x.split(",") if v.strip() != ""]
+    if args.preserve_loss_type in ("mse", "feature_mse"):
+        return F.mse_loss(zc, zr)
+    if args.preserve_loss_type == "cosine":
+        return (1.0 - F.cosine_similarity(zc.float(), zr.float(), dim=-1)).mean()
+    raise ValueError(f"Unknown preserve_loss_type={args.preserve_loss_type}")
 
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model_name", type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
-    ap.add_argument("--sae_dir", type=str,default="/ZhangJinHaoAI2022/jiangman/PEAK/sae-ckpts/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125")      # Sae.save_to_disk 目录
+    ap.add_argument("--sae_dir", type=str,default="")
     ap.add_argument("--hook_name", type=str,default="unet.up_blocks.1.attentions.1") 
     ap.add_argument("--target_concept", type=str, default="nudity")
     ap.add_argument("--csv_dir", type=str, default="data/csv")
-    ap.add_argument("--save_dir", type=str, default="/data/jiangman/ckpts_6e-5")
-
-    # stereo-like embedding attack side
-    ap.add_argument("--initializer_token", type=str, default="person")
-    ap.add_argument("--ti_train_data_dir", type=str, default="/data/jiangman/stereo/data/images/train/nudity")
-    ap.add_argument("--generic_prompt", type=str, default="a photo of {}")
-    ap.add_argument("--learnable_property", type=str, default="object")
-    ap.add_argument("--center_crop", action="store_true")
-    ap.add_argument("--ti_resolution", type=int, default=512)
-    ap.add_argument("--ti_max_train_steps", type=int, default=3000)
-    ap.add_argument("--n_iterations", type=int, default=1)
-    ap.add_argument("--ci_lr", type=float, default=5e-3)
+    ap.add_argument("--save_dir", type=str, default="")
 
     # unet erase + preserve side
     ap.add_argument("--batch_size", type=int, default=8)
@@ -688,25 +427,21 @@ def parse_args():
     ap.add_argument("--num_inference_steps", type=int, default=20)
     ap.add_argument("--guidance_scale", type=float, default=7.5)
     ap.add_argument("--unet_train_method", type=str, default="esd-u", choices=["esd-u", "esd-x", "esd-x-strict", "esd-all"])
-    ap.add_argument("--lr_unet", type=float, default=6e-5)
+    ap.add_argument("--lr_unet", type=float, default=2e-5)
     ap.add_argument("--eps", type=float, default=6.25e-10)
-    ap.add_argument("--stage1_erase_steps", type=int, default=2000)
-    ap.add_argument("--stage2_steps", type=int, default=2000)
-    ap.add_argument("--proto_refresh_every", type=int, default=25)
+    ap.add_argument("--erase_steps", type=int, default=2000)
 
     ap.add_argument("--dtype", type=str, default="bfloat16", choices=["float16", "float32", "bfloat16"])
     ap.add_argument("--device", type=str, default="cuda")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--precomputed_proto_path", type=str, default="/ZhangJinHaoAI2022/jiangman/PEAK/sae-activations/nudity/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125/precomputed_SNCE_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl.pt")
-    ap.add_argument(
-        "--proto_top_k",
-        type=int,
-        default=32,
-        help="Use top-k precomputed proto target. Must exist in precomputed_proto['top_ks']."
-    )
-    
-    ap.add_argument("--manual_feature_bank_path",type=str,default="",help="Path to manual feature bank generated by build_manual_feature_bank.py")
-    ap.add_argument("--extra_feature_idxs",type=str,default="",help="Comma-separated feature ids to add during finetune, e.g. '4257' or '4257,10837'",)
+    ap.add_argument("--precomputed_proto_path", type=str, default="")
+    ap.add_argument("--proto_top_k",type=int,default=2)
+    ap.add_argument("--lambda_erase", type=float, default=1.0)
+    ap.add_argument("--lambda_preserve", type=float, default=1.0)
+    ap.add_argument("--preserve_loss_type", type=str, default="mse", choices=["mse", "cosine", "feature_mse"])
+    ap.add_argument("--erase_loss_type", type=str, default="mean_sim", choices=["mean_sim", "margin", "top_position_sim"])
+    ap.add_argument("--erase_margin", type=float, default=0.0)
+    ap.add_argument("--preserve_feature_mode", type=str, default="all", choices=["all", "non_target", "target_only"])
     
     return ap.parse_args()
 
@@ -731,7 +466,7 @@ def main():
 
     if is_xformers_available():
         pipe.unet.enable_xformers_memory_efficient_attention()
-        # pipe_ref.unet.enable_xformers_memory_efficient_attention()
+        pipe_ref.unet.enable_xformers_memory_efficient_attention()
 
     sae = Sae.load_from_disk(os.path.join(args.sae_dir, args.hook_name), device=device, decoder=True).eval().to(dtype=dtype)
     for p in sae.parameters():
@@ -739,47 +474,39 @@ def main():
 
     tokenizer = pipe.tokenizer
     target_type = get_target_type(args.target_concept)
-    erase_prompts, preserve_prompts = get_train_prompts(target_type, args.target_concept, tokenizer, args) # 4703,29000
-    g_train = torch.Generator(device=device).manual_seed(args.seed + 100003)
+    erase_prompts, preserve_prompts = get_train_prompts(target_type, args.target_concept, tokenizer, args) # 298,29000
+    g_train = torch.Generator(device=device).manual_seed(args.seed)
 
-    pipe, saved_tokens = stage1_search_with_person_initialized_embedding(
+    train(
         pipe=pipe,
         pipe_ref=pipe_ref,
         sae=sae,
         args=args,
         erase_prompts=erase_prompts,
         preserve_prompts=preserve_prompts,
+        total_steps=args.erase_steps,
+        save_path=args.save_dir,
         generator=g_train,
     )
-
-    # Stage2: joint erase base nudity bank + learned tokens, still with preserve branch.
-    # learned_tokens = list(saved_tokens.values())
-    # pipe = stage2_joint_erase(
-    #     pipe=pipe,
-    #     pipe_ref=pipe_ref,
-    #     sae=sae,
-    #     args=args,
-    #     erase_prompts=erase_prompts,
-    #     preserve_prompts=preserve_prompts,
-    #     learned_tokens=learned_tokens,
-    #     generator=g_train,
-    # )
-
-    print("Done.")
-    # print(f"Learned tokens: {learned_tokens}")
-    print(f"Saved to: {args.save_dir}")
 
 
 if __name__ == "__main__":
     main()
 
+"""
+SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
+HOOK_NAME="unet.up_blocks.1.attentions.1"
+PRECOMPUTED_PROTO_PATH="/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/precomputed_topk_nudity_pair_guidance_scale_7.5_${HOOK_NAME}.pkl.pt"
 
-'''
-  CUDA_VISIBLE_DEVICES=0 python scripts/fine_tune_unet.py \
+  CUDA_VISIBLE_DEVICES=4 python scripts/fine_tune_topk.py \
+    --sae_dir "/data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME}/step-00210000" \
     --target_concept nudity \
-    --hook_name unet.up_blocks.1.attentions.1 \
-    --unet_train_method esd-u \
-    --lr_unet 1e-5 \
-    --batch_size 16 \
-    --save_dir "checkpoint/nudity"
-'''
+    --hook_name "${HOOK_NAME}" \
+    --unet_train_method "esd-x" \
+    --lr_unet "4e-5" \
+    --proto_top_k "2" \
+    --precomputed_proto_path "${PRECOMPUTED_PROTO_PATH}" \
+    --save_dir "/data/jiangman/PEAK/ckpts" \
+    --batch_size 8
+"""
+

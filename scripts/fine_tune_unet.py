@@ -491,9 +491,9 @@ def finetune_unet_with_sae_and_preserve(
     for step in pbar:
         n_erase = int(round(args.batch_size * args.erase_ratio))
         n_preserve = args.batch_size - n_erase
-        prompts, erase_mask = pool.sample(n_erase=n_erase, n_preserve=n_preserve)
-        erase_mask = erase_mask.to(device)
-        preserve_idx = torch.where(erase_mask < 0.5)[0]
+        prompts, erase_mask_batch = pool.sample(n_erase=n_erase, n_preserve=n_preserve)
+        erase_mask_batch = erase_mask_batch.to(device)
+        preserve_idx_batch = torch.where(erase_mask_batch < 0.5)[0]
 
         t_idx = random.randrange(len(timesteps_all))
         t = timesteps_all[t_idx]
@@ -529,13 +529,22 @@ def finetune_unet_with_sae_and_preserve(
         acts_cur =  acts["output"][args.hook_name]
         z_cur = sae.encode_sparse(acts_cur.to(device=sae.device, dtype=sae.dtype))
         z_cur = F.normalize(z_cur, dim=-1)
-        erase_mask = erase_mask.repeat_interleave(acts_cur.shape[1], dim=0).unsqueeze(1)
+        B, P, D = acts_cur.shape
+        erase_mask_pos = erase_mask_batch.repeat_interleave(P, dim=0).unsqueeze(1).to(device=z_cur.device, dtype=z_cur.dtype)
+        preserve_mask_pos = (erase_mask_batch < 0.5).repeat_interleave(P, dim=0).to(device=z_cur.device)
+
+        assert z_cur.dim() == 2, f"z_cur must be [B*P, F], got {tuple(z_cur.shape)}"
+        assert z_cur.shape[0] == B * P, f"z_cur first dim {z_cur.shape[0]} != B*P {B * P}"
+        assert proto_tgt.dim() == 2 and proto_tgt.shape[0] == 1, f"proto_tgt must be [1, F], got {tuple(proto_tgt.shape)}"
+        assert proto_tgt.shape[-1] == z_cur.shape[-1], f"proto_tgt F {proto_tgt.shape[-1]} != z_cur F {z_cur.shape[-1]}"
+        assert erase_mask_pos.shape == (B * P, 1), f"erase_mask_pos shape {tuple(erase_mask_pos.shape)} != {(B * P, 1)}"
+        assert preserve_mask_pos.shape == (B * P,), f"preserve_mask_pos shape {tuple(preserve_mask_pos.shape)} != {(B * P,)}"
 
         sim = z_cur @ proto_tgt.T
-        erase_loss = (sim * erase_mask).sum() / (erase_mask.sum() + 1e-8)
+        erase_loss = (sim * erase_mask_pos).sum() / (erase_mask_pos.sum() + 1e-8)
 
         pres_loss = torch.tensor(0.0, device=device) 
-        if preserve_idx.numel() > 0 and n_preserve > 0:
+        if preserve_idx_batch.numel() > 0 and n_preserve > 0:
             with torch.no_grad():
                 _, acts_ref = pipe_ref.run_with_cache_grad_one_step(
                     prompt=prompts,
@@ -548,8 +557,10 @@ def finetune_unet_with_sae_and_preserve(
                 acts_ref = acts_ref["output"][args.hook_name]
                 z_ref = sae.encode_sparse(acts_ref.to(device=sae.device, dtype=sae.dtype))
                 z_ref = F.normalize(z_ref, dim=-1)
+                assert acts_ref.shape == acts_cur.shape, f"acts_ref shape {tuple(acts_ref.shape)} != acts_cur {tuple(acts_cur.shape)}"
+                assert z_ref.shape == z_cur.shape, f"z_ref shape {tuple(z_ref.shape)} != z_cur {tuple(z_cur.shape)}"
 
-            pres_loss = F.mse_loss(z_cur[preserve_idx], z_ref[preserve_idx])
+            pres_loss = F.mse_loss(z_cur[preserve_mask_pos], z_ref[preserve_mask_pos])
         loss = erase_loss + pres_loss
         opt.zero_grad(set_to_none=True)
         loss.backward()

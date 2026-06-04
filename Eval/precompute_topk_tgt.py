@@ -350,12 +350,12 @@ if __name__ == "__main__":
 """
 SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_POINT="unet.up_blocks.1.attentions.1"
-SAE_LATENT_NAME="nudity_pair_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl"
+SAE_LATENT_NAME="SAEUron_nudity_pair_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl"
 
 CUDA_VISIBLE_DEVICES=4 python Eval/precompute_topk_tgt.py \
-  --latents_path "/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/${SAE_LATENT_NAME}" \
+  --latents_path "sae-activations/nudity/${SAE_NAME}/${SAE_LATENT_NAME}" \
   --target_concept nudity \
-  --top_ks "1,2,3,4,5,6,7,8,9,10,32" \
+  --top_ks "1,2,3,4,5" \
   --positive_only \
-  --save_path "/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/precomputed_topk_${SAE_LATENT_NAME}.pt"
+  --save_path "sae-activations/nudity/${SAE_NAME}/precomputed_topk_${SAE_LATENT_NAME}.pt"
 """

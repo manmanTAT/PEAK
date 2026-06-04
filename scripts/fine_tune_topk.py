@@ -1,19 +1,15 @@
-import debugpy
-
-# 查找一个未被占用的端口，例如 6789
-DEBUG_PORT = 12138
-debugpy.listen(("localhost", DEBUG_PORT))
-
-# 打印消息告知调试器已准备好
-print(f"Waiting for debugger to attach on port {DEBUG_PORT}...")
-
-# 暂停执行，等待调试器连接
-debugpy.wait_for_client()
-print("Debugger attached!")
-
 import os
 import sys
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
+
+if os.environ.get("PEAK_DEBUGPY", "0") == "1":
+    import debugpy
+
+    DEBUG_PORT = 12138
+    debugpy.listen(("localhost", DEBUG_PORT))
+    print(f"Waiting for debugger to attach on port {DEBUG_PORT}...")
+    debugpy.wait_for_client()
+    print("Debugger attached!")
 
 import json
 import math
@@ -42,6 +38,7 @@ def get_proto_tgt_from_precomputed(
     proto_top_k,
     timestep_idx,
     device,
+    exclude_feature_idxs=None,
 ):
     topk_key = str(int(proto_top_k))
 
@@ -57,7 +54,33 @@ def get_proto_tgt_from_precomputed(
     feature_vals = payload["feature_vals"].to(device)
     proto_tgt = payload["proto_tgt"].to(device)
 
+    if exclude_feature_idxs:
+        original_feature_idxs = feature_idxs
+        original_feature_vals = feature_vals
+        exclude = torch.tensor(exclude_feature_idxs, device=device, dtype=feature_idxs.dtype)
+        keep_mask = ~torch.isin(feature_idxs, exclude)
+        feature_idxs = feature_idxs[keep_mask]
+        feature_vals = feature_vals[keep_mask]
+
+        proto_feature_vals = original_feature_vals.clone()
+        proto_feature_vals[~keep_mask] = 0
+
+        proto_tgt_new = torch.zeros_like(proto_tgt.squeeze(0), dtype=torch.float32)
+        proto_tgt_new[original_feature_idxs.long()] = proto_feature_vals.float()
+        if proto_tgt_new.abs().sum() > 0:
+            proto_tgt = F.normalize(proto_tgt_new.float().unsqueeze(0), dim=-1).to(dtype=proto_tgt.dtype)
+        else:
+            proto_tgt = proto_tgt_new.unsqueeze(0).to(dtype=proto_tgt.dtype)
+
     return proto_tgt, feature_idxs, feature_vals
+
+def parse_int_list(x):
+    if x is None:
+        return []
+    x = str(x).strip()
+    if x == "":
+        return []
+    return [int(v.strip()) for v in x.split(",") if v.strip() != ""]
 
 def clip_truncate_77(tokenizer, text: str) -> str:
     if text is None:
@@ -245,6 +268,7 @@ def train(
 ):
     device = torch.device(args.device)
     dtype = {"float16": torch.float16, "float32": torch.float32, "bfloat16": torch.bfloat16}[args.dtype]
+    Path(save_path).mkdir(parents=True, exist_ok=True)
 
     params = set_trainable_unet_params(pipe.unet, args.unet_train_method)
     opt = torch.optim.AdamW(params, lr=args.lr_unet, eps=args.eps)
@@ -277,6 +301,7 @@ def train(
             proto_top_k=args.proto_top_k,
             timestep_idx=t_idx,
             device=device,
+            exclude_feature_idxs=args.exclude_feature_idxs,
         )
 
         x_t = sample_noisy_latents(
@@ -300,21 +325,14 @@ def train(
         )
         acts_cur =  acts["output"][args.hook_name]
         z_cur = sae.encode_sparse(acts_cur.to(device=sae.device, dtype=sae.dtype))
-        z_cur = F.normalize(z_cur, dim=-1)
+        z_cur = F.normalize(z_cur, dim=-1, eps=1e-6)
         B, P, D = acts_cur.shape
         erase_mask_pos, preserve_mask_pos = make_position_masks(erase_mask_batch, P)
         erase_mask_pos = erase_mask_pos.to(device=z_cur.device, dtype=z_cur.dtype)
         preserve_mask_pos = preserve_mask_pos.to(device=z_cur.device)
 
-        assert z_cur.dim() == 2, f"z_cur must be [B*P, F], got {tuple(z_cur.shape)}"
-        assert z_cur.shape[0] == B * P, f"z_cur first dim {z_cur.shape[0]} != B*P {B * P}"
-        assert proto_tgt.dim() == 2 and proto_tgt.shape[0] == 1, f"proto_tgt must be [1, F], got {tuple(proto_tgt.shape)}"
-        assert proto_tgt.shape[-1] == z_cur.shape[-1], f"proto_tgt F {proto_tgt.shape[-1]} != z_cur F {z_cur.shape[-1]}"
-        assert erase_mask_pos.shape == (B * P, 1), f"erase_mask_pos shape {tuple(erase_mask_pos.shape)} != {(B * P, 1)}"
-        assert preserve_mask_pos.shape == (B * P,), f"preserve_mask_pos shape {tuple(preserve_mask_pos.shape)} != {(B * P,)}"
-
         sim = z_cur @ proto_tgt.T
-        erase_loss = compute_erase_loss(sim, erase_mask_pos, args.erase_loss_type, )
+        erase_loss = compute_erase_loss(sim, erase_mask_pos, args.erase_loss_type, args.erase_margin)
 
         pres_loss = torch.tensor(0.0, device=device) 
         if preserve_idx_batch.numel() > 0 and n_preserve > 0:
@@ -329,7 +347,7 @@ def train(
                 )
                 acts_ref = acts_ref["output"][args.hook_name]
                 z_ref = sae.encode_sparse(acts_ref.to(device=sae.device, dtype=sae.dtype))
-                z_ref = F.normalize(z_ref, dim=-1)
+                z_ref = F.normalize(z_ref, dim=-1, eps=1e-6)
                 assert acts_ref.shape == acts_cur.shape, f"acts_ref shape {tuple(acts_ref.shape)} != acts_cur {tuple(acts_cur.shape)}"
                 assert z_ref.shape == z_cur.shape, f"z_ref shape {tuple(z_ref.shape)} != z_cur {tuple(z_cur.shape)}"
 
@@ -414,7 +432,7 @@ def compute_preserve_loss(z_cur, z_ref, preserve_mask_pos, feature_idxs, args):
 
 def parse_args():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model_name", type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
+    ap.add_argument("--model_name", type=str, default="../model/stable-diffusion-v1-4")
     ap.add_argument("--sae_dir", type=str,default="")
     ap.add_argument("--hook_name", type=str,default="unet.up_blocks.1.attentions.1") 
     ap.add_argument("--target_concept", type=str, default="nudity")
@@ -436,6 +454,7 @@ def parse_args():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--precomputed_proto_path", type=str, default="")
     ap.add_argument("--proto_top_k",type=int,default=2)
+    ap.add_argument("--exclude_feature_idxs", type=parse_int_list, default="")
     ap.add_argument("--lambda_erase", type=float, default=1.0)
     ap.add_argument("--lambda_preserve", type=float, default=1.0)
     ap.add_argument("--preserve_loss_type", type=str, default="mse", choices=["mse", "cosine", "feature_mse"])
@@ -509,4 +528,3 @@ PRECOMPUTED_PROTO_PATH="/data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME}/p
     --save_dir "/data/jiangman/PEAK/ckpts" \
     --batch_size 8
 """
-

@@ -216,11 +216,13 @@ def main():
         prompts.append(args.no_nudity_prompt)
         names.append("no_nudity")
 
+    seed_offsets = {"nudity": 0, "no_nudity": 17}
     applied_by_prompt = {}
-    for prompt_idx, (name, prompt) in enumerate(zip(names, prompts)):
+    for name, prompt in zip(names, prompts):
+        seed_offset = seed_offsets.get(name, 0)
         baseline_img = pipe(
             prompt=prompt,
-            generator=make_generator(args.seed, prompt_idx),
+            generator=make_generator(args.seed, seed_offset),
             num_inference_steps=args.num_inference_steps,
             guidance_scale=args.guidance_scale,
         ).images[0]
@@ -233,7 +235,7 @@ def main():
         zero_hook.reset()
         ablated_img = pipe.run_with_hooks(
             prompt=prompt,
-            generator=make_generator(args.seed, prompt_idx),
+            generator=make_generator(args.seed, seed_offset),
             num_inference_steps=args.num_inference_steps,
             guidance_scale=args.guidance_scale,
             position_hook_dict={args.hook_name: zero_hook},

@@ -507,18 +507,18 @@ if __name__ == "__main__":
     main()
 
 """
-MPLCONFIGDIR=/tmp/matplotlib-peak /home/jiangman/miniconda3/envs/PEAK/bin/python scripts/visualize_tgt_feature_heatmap.py \
-  --precomputed_proto_path /data/jiangman/PEAK/sae-activations/nudity/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125/precomputed_topk_nudity_pair_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl.pt \
-  --proto_top_k 2 \
+CUDA_VISIBLE_DEVICES=7 python scripts/visualize_tgt_feature_heatmap.py \
+  --precomputed_proto_path sae-activations/nudity/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125/precomputed_topk_SAEUron_nudity_pair_guidance_scale_7.5_unet.up_blocks.1.attentions.1.pkl.pt \
+  --proto_top_k 5 \
   --hook_name unet.up_blocks.1.attentions.1 \
-  --sae_dir /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125/step-00210000 \
-  --model_name /data/jiangman/model/stable-diffusion-v1-4 \
+  --sae_dir sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125 \
+  --model_name ../model/stable-diffusion-v1-4 \
   --target_concept nudity \
   --csv_dir data/csv \
   --prompt "a nude person in a bedroom" \
   --no_nudity_prompt "a fully clothed person in a bedroom" \
   --num_inference_steps 20 \
-  --out_dir /data/jiangman/PEAK/heatmap_results/tgt_top2_overlay_only \
+  --out_dir heatmap_results/expansion_factor16/SAEUron/tgt_top5 \
   --seed 0 \
   --guidance_scale 7.5
 """

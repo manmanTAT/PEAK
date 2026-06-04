@@ -1,27 +1,14 @@
 
-import debugpy
-
-# 查找一个未被占用的端口，例如 6789
-DEBUG_PORT = 12138
-debugpy.listen(("localhost", DEBUG_PORT))
-
-# 打印消息告知调试器已准备好
-print(f"Waiting for debugger to attach on port {DEBUG_PORT}...")
-
-# 暂停执行，等待调试器连接
-debugpy.wait_for_client()
-print("Debugger attached!")
-
 """
 SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_POINT="unet.up_blocks.1.attentions.1"
 CUDA_VISIBLE_DEVICES=5 python scripts/gather_sae_acts_nudity.py \
-    --checkpoint_path /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME}/step-00210000 \
+    --checkpoint_path sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME} \
     --hookpoint "${HOOK_POINT}" \
-    --pipe_path /data/jiangman/model/stable-diffusion-v1-4 \
+    --pipe_path /data1/data_aim/jiangman/model/stable-diffusion-v1-4 \
     --steps 20 \
-    --save_dir /data/jiangman/PEAK/sae-activations/nudity/${SAE_NAME} \
-    --save_name "nudity_pair_guidance_scale_7.5_${HOOK_POINT}.pkl"
+    --save_dir sae-activations/nudity/${SAE_NAME} \
+    --save_name "SAEUron_nudity_pair_guidance_scale_7.5_${HOOK_POINT}.pkl"
 """
 import sys,os
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))

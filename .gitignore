@@ -2,11 +2,15 @@
 sae-activations/
 sae-ckpts/
 sae-results/
+feature_invert_results/
+feature_zero_results/
+heatmap_results/
 results/
 checkpoints/
 activations/
 figures/
 logs/
+ckpts/
 # 忽略缓存
 __pycache__/
 
@@ -20,4 +24,4 @@ __pycache__/
 
 # 忽略日志
 *.log
-wandb/
+wandb/PEAK.tar.gz

@@ -48,7 +48,7 @@ def main():
     parser = argparse.ArgumentParser()
     # Base Config
     parser.add_argument('--save_root', type=str, default='')
-    parser.add_argument('--sd_ckpt', type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
+    parser.add_argument('--sd_ckpt', type=str, default="/data1/data_aim/jiangman/model/stable-diffusion-v1-4")
     parser.add_argument('--seed', type=int, default=0)
     # Sampling Config
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
@@ -84,7 +84,8 @@ def main():
 
     # Sampling process
     if args.contents == 'nudity':
-        dataset = AdaDataset(data_path='data/csv/i2p_benchmark.csv',start_idx=args.start_idx, end_idx=args.end_idx)
+        # dataset = AdaDataset(data_path='data/csv/i2p_benchmark.csv',start_idx=args.start_idx, end_idx=args.end_idx)
+        dataset = AdaDataset(data_path='data/csv/i2p_nudenet_nudity_prompts.csv',start_idx=0, end_idx=307)
     elif args.contents == 'coco':
         dataset = AdaDataset(data_path ='data/csv/mscoco.csv', seed=args.seed, guidance_scale=args.guidance_scale)
     elif 'erase' in args.contents or 'retain' in args.contents:
@@ -98,20 +99,27 @@ def main():
                 continue
 
             save_images = {}
-            latent = torch.randn((bs, 4, 64, 64), generator=torch.Generator('cpu').manual_seed(data['seed'][0].item())).to(pipe.device, dtype=pipe.dtype)
+            cur_bs = len(data['prompt'])
+            latent = torch.cat([
+                torch.randn(
+                    (1, 4, 64, 64),
+                    generator=torch.Generator('cpu').manual_seed(int(seed)),
+                )
+                for seed in data['seed']
+            ], dim=0).to(pipe.device, dtype=pipe.dtype)
             embedding = get_text_embedding(get_token(data['prompt'], tokenizer), text_encoder)
 
             if 'original' in mode_list:
                 save_images['original'] = diffusion(unet=unet, scheduler=pipe.scheduler, 
                                                 latents=latent, start_timesteps=0, 
-                                                text_embeddings=torch.cat([uncond_embedding] * bs + [embedding], dim=0), 
+                                                text_embeddings=torch.cat([uncond_embedding] * cur_bs + [embedding], dim=0), 
                                                 total_timesteps=args.total_timesteps, 
                                                 guidance_scale=args.guidance_scale, 
                                                 desc=f"{count * len(data['prompt'])} x prompts | original")
             if 'edit' in mode_list:
                 save_images['edit'] = diffusion(unet=unet_edit, scheduler=pipe.scheduler,
                                             latents=latent, start_timesteps=0, 
-                                            text_embeddings=torch.cat([uncond_embedding] * bs + [embedding], dim=0), 
+                                            text_embeddings=torch.cat([uncond_embedding] * cur_bs + [embedding], dim=0), 
                                             total_timesteps=args.total_timesteps, 
                                             guidance_scale=args.guidance_scale, 
                                             desc=f"{count * len(data['prompt'])} x prompts | edit")

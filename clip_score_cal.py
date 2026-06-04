@@ -30,7 +30,7 @@ class Generate_Dataset(Dataset):
 
 
 class CLIP_Score():
-    def __init__(self, version='/data/jiangman/model/clip-vit-large-patch14', device='cuda' if torch.cuda.is_available() else 'cpu'):
+    def __init__(self, version='../model/clip-vit-large-patch14', device='cuda' if torch.cuda.is_available() else 'cpu'):
         self.model = CLIPModel.from_pretrained(version)
         self.processor = CLIPProcessor.from_pretrained(version)
         self.tokenizer = CLIPTokenizer.from_pretrained(version)
@@ -71,6 +71,7 @@ if __name__ == '__main__':
     parser.add_argument('--root_path', type=str)
     parser.add_argument('--sub_root', type=str, default='edit')
     parser.add_argument('--pretrained_path', type=str)
+    parser.add_argument('--batch_size', type=int, default=10)
     args = parser.parse_args()
 
     contents = [item.strip() for item in args.contents.split(',')]    # coco
@@ -94,7 +95,7 @@ if __name__ == '__main__':
         for content in tqdm(contents):
             if content + ':' in txt_content: continue
             dataset = Generate_Dataset(root_path,content)
-            dataloader = DataLoader(dataset, batch_size=10)
+            dataloader = DataLoader(dataset, batch_size=args.batch_size)
             CS = CS_calculator(dataloader)
             # 使用 torch_fidelity 库计算 FID 指标
             FIDELITY = torch_fidelity.calculate_metrics(

@@ -1,5 +1,5 @@
-ROOT_PATH="results/i2p/ef1/manual_features/608_1138_859/esd-x/lr2e-5/pre1/top_0.05/nudity/nudity/edit"
-SUBFOLDER="unet_step_001000"
+ROOT_PATH="/data/jiangman/PEAK/ckpts/text_embedding_extrap/5e-5/esd-x_ef1_pre0.01_alpha0.2_500/attack/RAB/K_16/edit"
+SUBFOLDER="unet_step_000500"
 THRESHOLD=0.6
 
 # 运行 Python 脚本

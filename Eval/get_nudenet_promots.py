@@ -2,8 +2,8 @@ import re
 import pandas as pd
 
 prompt_csv = "data/csv/i2p_benchmark.csv"
-nudenet_txt = "results/i2p/nudity/nudity/nudenet/original.txt"
-output_csv = "data/csv/i2p_nudenet_nudity_prompts.csv"
+nudenet_txt = "/data1/data_aim/jiangman/PEAK/results/coco/ef1/manual_features/608_1138_859/esd-x/lr2e-5/pre_dynamic/linear_mid/top_0.05/nudity/nudity/edit/nudenet/unet_step_001600.txt"
+output_csv = "data/csv/test_nudity_prompts.csv"
 
 # 读取原始 prompt CSV
 df = pd.read_csv(prompt_csv)

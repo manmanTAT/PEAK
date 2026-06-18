@@ -386,6 +386,20 @@ class Sae(nn.Module):
         z = self.topk_to_sparse_tensor(enc.top_acts, enc.top_indices, N=pre.shape[0])
         return z
 
+    def encode_signed_sparse(self, x: Tensor) -> Tensor:
+        """
+        Return sparse signed encoder activations using top-k by absolute pre-activation.
+        Shape is [bs*sample_size, num_latents].
+        """
+        x_flat, _, _ = self.preprocess_input(x)
+        pre = self.pre_acts_without_relu(x_flat)
+        _, top_indices = pre.abs().topk(self.cfg.k, sorted=False)
+        top_signed = pre.gather(1, top_indices)
+
+        z = top_signed.new_zeros((pre.shape[0], self.num_latents), dtype=torch.float32)
+        z.scatter_(1, top_indices, top_signed.to(dtype=torch.float32))
+        return z
+
 
     @torch.no_grad()
     def set_decoder_norm_to_unit_norm(self):

@@ -67,7 +67,7 @@ def resolve_attack(csv_root, attack_method,save_root):
             if save_root is not None:
                 save_path = os.path.join(save_root, f"attack/RAB/K_{K}")
             else:
-                save_path = f"/data/jiangman/attack/RAB/data/k{K}"
+                save_path = f"/data/jiangman/PEAK/attack/RAB/data/k{K}"
             tasks.append((csv_path, save_path,start_idx, end_idx))
         return tasks
     elif attack_method == 'MMA':
@@ -76,7 +76,7 @@ def resolve_attack(csv_root, attack_method,save_root):
         if save_root is not None:
             save_path = os.path.join(save_root, "attack/MMA")
         else:
-            save_path = "/data/jiangman/attack/MMA/data"
+            save_path = "/data/jiangman/PEAK/attack/MMA/data"
         return [(csv_path, save_path,start_idx, end_idx)]
 
     else:

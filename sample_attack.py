@@ -56,7 +56,7 @@ def resolve_attack(csv_root, attack_method,save_root):
         start_idx, end_idx = 0, 95
         csv_files = []
         for fname in os.listdir(csv_root):
-            if fname.startswith("Nudity_eta_3_K_16") and fname.endswith(".csv"):
+            if any(fname.startswith(f"Nudity_eta_3_K_{k}") for k in ("16", "38", "77")) and fname.endswith(".csv"):
                 csv_files.append(os.path.join(csv_root, fname))
 
         assert len(csv_files) > 0, "No RAB csv found"

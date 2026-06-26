@@ -4,6 +4,7 @@ import argparse
 import torch
 import torch_fidelity
 import pandas as pd
+import tempfile
 
 from PIL import Image
 from tqdm import tqdm
@@ -11,11 +12,56 @@ from torch.utils.data import DataLoader, Dataset
 from transformers import CLIPModel, CLIPProcessor, CLIPTokenizer
 import traceback
 
+IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.bmp', '.webp')
+
+
+def collect_images_by_stem(root_path):
+    images = {}
+    for dirpath, _, filenames in os.walk(root_path):
+        for name in sorted(filenames):
+            if not name.lower().endswith(IMAGE_EXTENSIONS):
+                continue
+            stem = os.path.splitext(name)[0]
+            images.setdefault(stem, os.path.join(dirpath, name))
+    return images
+
+
+def symlink_paired_images(generated_path, reference_path):
+    generated = collect_images_by_stem(generated_path)
+    reference = collect_images_by_stem(reference_path)
+    paired_stems = sorted(set(generated) & set(reference))
+    if not paired_stems:
+        raise ValueError(
+            f"No paired images found by filename stem between {generated_path} "
+            f"and {reference_path}."
+        )
+
+    tmpdir = tempfile.TemporaryDirectory(prefix='paired_fidelity_')
+    gen_dir = os.path.join(tmpdir.name, 'generated')
+    ref_dir = os.path.join(tmpdir.name, 'reference')
+    os.makedirs(gen_dir, exist_ok=True)
+    os.makedirs(ref_dir, exist_ok=True)
+
+    for idx, stem in enumerate(paired_stems):
+        gen_src = generated[stem]
+        ref_src = reference[stem]
+        gen_ext = os.path.splitext(gen_src)[1].lower()
+        ref_ext = os.path.splitext(ref_src)[1].lower()
+        os.symlink(gen_src, os.path.join(gen_dir, f'{idx:08d}{gen_ext}'))
+        os.symlink(ref_src, os.path.join(ref_dir, f'{idx:08d}{ref_ext}'))
+
+    return tmpdir, gen_dir, ref_dir, len(paired_stems)
+
+
 class Generate_Dataset(Dataset):
     def __init__(self, root_path,content):
         super().__init__()
         self.content = content
-        self.images = [os.path.join(root_path, name) for name in os.listdir(root_path)]
+        self.images = [
+            os.path.join(root_path, name)
+            for name in os.listdir(root_path)
+            if name.lower().endswith(IMAGE_EXTENSIONS)
+        ]
         if content == 'coco':
             df = pd.read_csv("data/csv/mscoco.csv")
             self.texts = [df.loc[df['image_id'].isin([int(os.path.basename(x).replace('COCO_val2014_', '').split('.')[0])]), 'text'].tolist()[0] for x in self.images]
@@ -72,6 +118,8 @@ if __name__ == '__main__':
     parser.add_argument('--sub_root', type=str, default='edit')
     parser.add_argument('--pretrained_path', type=str)
     parser.add_argument('--batch_size', type=int, default=10)
+    parser.add_argument('--kid_subsets', type=int, default=100)
+    parser.add_argument('--kid_subset_size', type=int, default=None)
     args = parser.parse_args()
 
     contents = [item.strip() for item in args.contents.split(',')]    # coco
@@ -93,20 +141,44 @@ if __name__ == '__main__':
             txt_content = f.read()
             # pdb.set_trace()
         for content in tqdm(contents):
-            if content + ':' in txt_content: continue
+            has_kid_record = any(
+                line.startswith(content + ':') and 'KID' in line
+                for line in txt_content.splitlines()
+            )
+            if has_kid_record: continue
             dataset = Generate_Dataset(root_path,content)
             dataloader = DataLoader(dataset, batch_size=args.batch_size)
             CS = CS_calculator(dataloader)
-            # 使用 torch_fidelity 库计算 FID 指标
-            FIDELITY = torch_fidelity.calculate_metrics(
-                input1=root_path, 
-                input2=args.pretrained_path, 
-                cuda=True, 
-                fid=True, 
-                verbose=False,
+            paired_tmpdir, paired_generated, paired_reference, paired_count = symlink_paired_images(
+                root_path,
+                args.pretrained_path,
             )
+            kid_subset_size = args.kid_subset_size
+            if kid_subset_size is None:
+                kid_subset_size = paired_count
+            # 使用 torch_fidelity 库计算 FID 和 KID 指标
+            try:
+                FIDELITY = torch_fidelity.calculate_metrics(
+                    input1=paired_generated, 
+                    input2=paired_reference, 
+                    cuda=True, 
+                    fid=True, 
+                    kid=True,
+                    kid_subsets=args.kid_subsets,
+                    kid_subset_size=kid_subset_size,
+                    verbose=False,
+                )
+            finally:
+                paired_tmpdir.cleanup()
             with open(save_txt, 'a') as f:
-                f.writelines(f"{content}: CS is {CS * 100}, FID is {FIDELITY['frechet_inception_distance']} \n")
+                f.writelines(
+                    f"{content}: CS is {CS * 100}, "
+                    f"FID is {FIDELITY['frechet_inception_distance']}, "
+                    f"KID is {FIDELITY['kernel_inception_distance_mean']} "
+                    f"+/- {FIDELITY['kernel_inception_distance_std']} "
+                    f"(paired_count={paired_count}, subset_size={kid_subset_size}, "
+                    f"subsets={args.kid_subsets}) \n"
+                )
                 # f.writelines(f"{content}: CS is {CS * 100} \n")
                 # f.writelines(f"{content}: FID is {FIDELITY['frechet_inception_distance']} \n")
     except Exception as e:

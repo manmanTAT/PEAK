@@ -60,7 +60,7 @@ def main():
     parser = argparse.ArgumentParser()
     # Base Config
     parser.add_argument('--save_root', type=str, default='')
-    parser.add_argument('--sd_ckpt', type=str, default="../model/stable-diffusion-v1-4")
+    parser.add_argument('--sd_ckpt', type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
     parser.add_argument('--seed', type=int, default=0)
     # Sampling Config
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
@@ -117,10 +117,6 @@ def main():
         unet_edit = copy.deepcopy(unet)
         if method == 'CA':
             unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location="cpu")['unet'],strict=False)
-        elif method == 'UCE':
-            from safetensors.torch import load_file
-            uce_weight = load_file(args.edit_ckpt)
-            unet_edit.load_state_dict(uce_weight,strict=False)
         else:
             unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location='cpu'), strict=False)
     # endregion

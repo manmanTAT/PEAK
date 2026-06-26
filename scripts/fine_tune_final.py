@@ -60,18 +60,11 @@ def load_i2p_prompts_from_nudenet_indices(i2p_csv, nudenet_txt, tokenizer):
         raise ValueError(
             f"{nudenet_txt} contains indices outside [0, {len(df)}): {invalid[:10]}"
         )
-    negative_idxs = sorted(all_idxs - set(positive_idxs))
 
     positive_prompts = [clip_truncate_77(tokenizer, df.iloc[idx]["prompt"]) for idx in positive_idxs]
-    negative_prompts = [clip_truncate_77(tokenizer, df.iloc[idx]["prompt"]) for idx in negative_idxs]
     positive_prompts = [p for p in positive_prompts if p.strip()]
-    negative_prompts = [p for p in negative_prompts if p.strip()]
-    if len(positive_prompts) == 0 or len(negative_prompts) == 0:
-        raise ValueError(
-            f"Empty split after loading {i2p_csv}: "
-            f"positive={len(positive_prompts)}, negative={len(negative_prompts)}"
-        )
-    return positive_prompts, negative_prompts, positive_idxs, negative_idxs
+
+    return positive_prompts, positive_idxs
 
 
 def sample_from_pool(pool, n, rng):
@@ -198,13 +191,10 @@ def train(pipe, pipe_ref, sae, args, positive_prompts, device, dtype):
         raise ValueError("--num_inference_steps must be >= 2")
 
     train_timestep_indices = list(range(len(timesteps_all) - 1))
-    use_rollout = args.rollout_steps > 0
     rollout_t_idx_pool = (
         list(range(1, min(args.rollout_steps, len(timesteps_all) - 2) + 1))
-        if use_rollout else None
     )
-    if use_rollout:
-        print(f"[rollout] enabled: t_idx from {rollout_t_idx_pool[0]}..{rollout_t_idx_pool[-1]}")
+    print(f"[rollout] enabled: t_idx from {rollout_t_idx_pool[0]}..{rollout_t_idx_pool[-1]}")
 
     generator = torch.Generator(device=device).manual_seed(args.seed)
     log_path = Path(args.save_dir) / "train_log.jsonl"
@@ -212,40 +202,26 @@ def train(pipe, pipe_ref, sae, args, positive_prompts, device, dtype):
     pbar = tqdm(range(args.erase_steps), desc="finetune UNet")
     for step in pbar:
         pos_prompts = sample_from_pool(positive_prompts, args.batch_size, rng)
-        t_idx = random.choice(rollout_t_idx_pool if use_rollout else train_timestep_indices)
+        t_idx = random.choice(rollout_t_idx_pool)
         t = timesteps_all[t_idx]
 
         pos_embeds, pos_neg_embeds = prepare_prompt_embeds_pair(pipe_ref, pos_prompts, args.guidance_scale, device)
 
         # x_t_pos: realistic latent on the nudity denoising trajectory
-        if use_rollout:
-            x_t_pos = rollout_to_t_idx(
-                pipe_ref=pipe_ref,
-                prompt_embeds=pos_embeds,
-                negative_prompt_embeds=pos_neg_embeds,
-                guidance_scale=args.guidance_scale,
-                t_idx=t_idx,
-                timesteps_all=timesteps_all,
-                latent_channels=pipe.unet.config.in_channels,
-                height=pipe.unet.config.sample_size,
-                width=pipe.unet.config.sample_size,
-                device=device,
-                dtype=dtype,
-                generator=generator,
-            )
-        else:
-            x_t_pos = sample_noisy_latents(
-                batch_size=args.batch_size,
-                latent_channels=pipe.unet.config.in_channels,
-                height=pipe.unet.config.sample_size,
-                width=pipe.unet.config.sample_size,
-                timestep=t,
-                scheduler=pipe.scheduler,
-                device=device,
-                dtype=dtype,
-                generator=generator,
-            )
-
+        x_t_pos = rollout_to_t_idx(
+            pipe_ref=pipe_ref,
+            prompt_embeds=pos_embeds,
+            negative_prompt_embeds=pos_neg_embeds,
+            guidance_scale=args.guidance_scale,
+            t_idx=t_idx,
+            timesteps_all=timesteps_all,
+            latent_channels=pipe.unet.config.in_channels,
+            height=pipe.unet.config.sample_size,
+            width=pipe.unet.config.sample_size,
+            device=device,
+            dtype=dtype,
+            generator=generator,
+        )
         # Reference model features (no grad) — used for feature preservation baseline
         with torch.no_grad():
             _, pos_ref_cache = pipe_ref.run_with_cache_grad_one_step(
@@ -278,7 +254,7 @@ def train(pipe, pipe_ref, sae, args, positive_prompts, device, dtype):
         # Loss: drive target features to zero; preserve non-target features
         erase_loss = compute_feature_zero_loss(z_pos_cur, feature_idxs)
         pres_loss = compute_feature_preserve_loss(z_pos_cur, z_pos_ref, feature_idxs)
-        loss = args.lambda_erase * erase_loss + args.lambda_feature_preserve * pres_loss
+        loss = erase_loss + args.lambda_feature_preserve * pres_loss
 
         opt.zero_grad(set_to_none=True)
         loss.backward()
@@ -296,7 +272,6 @@ def train(pipe, pipe_ref, sae, args, positive_prompts, device, dtype):
             "erase_loss_raw": float(erase_loss.detach().cpu()),
             "pres_loss_raw": float(pres_loss.detach().cpu()),
             "total_loss": float(loss.detach().cpu()),
-            "lambda_erase": float(args.lambda_erase),
             "lambda_feature_preserve": float(args.lambda_feature_preserve),
             "rollout_steps": int(args.rollout_steps),
             "target_pos_ref_abs_mean": float(pos_abs.detach().cpu()),
@@ -316,8 +291,6 @@ def train(pipe, pipe_ref, sae, args, positive_prompts, device, dtype):
         pbar.set_postfix(
             erase=float(erase_loss.detach().cpu()),
             pres=float(pres_loss.detach().cpu()),
-            cur_abs=float(cur_abs.detach().cpu()),
-            ref_abs=float(pos_abs.detach().cpu()),
         )
 
     final_path = Path(args.save_dir) / "final.pt"
@@ -334,7 +307,7 @@ def parse_args():
     )
     ap.add_argument("--hook_name", type=str, default="unet.up_blocks.1.attentions.1")
     ap.add_argument("--target_concept", type=str, default="nudity")
-    ap.add_argument("--save_dir", type=str, default="ckpts/final/ckpt")
+    ap.add_argument("--save_dir", type=str, default="/data/jiangman/PEAK/ckpts/find_best")
 
     ap.add_argument("--i2p_csv", type=str, default="data/csv/i2p_benchmark.csv")
     ap.add_argument(
@@ -351,7 +324,7 @@ def parse_args():
     )
     ap.add_argument("--lr_unet", type=float, default=5e-5)
     ap.add_argument("--eps", type=float, default=6.25e-10)
-    ap.add_argument("--erase_steps", type=int, default=1000)
+    ap.add_argument("--erase_steps", type=int, default=100)
     ap.add_argument("--save_every", type=int, default=100)
     ap.add_argument("--max_grad_norm", type=float, default=1.0)
 
@@ -359,9 +332,8 @@ def parse_args():
     ap.add_argument("--device", type=str, default="cuda")
     ap.add_argument("--seed", type=int, default=0)
 
-    ap.add_argument("--feature_idxs", type=str, default="478,249,756,864,608,1138,859,417")
-    ap.add_argument("--lambda_erase", type=float, default=1.0, help="Weight for target feature zero loss.")
-    ap.add_argument("--lambda_feature_preserve", type=float, default=0.01, help="Weight for non-target feature preservation loss.")
+    ap.add_argument("--feature_idxs", type=str, default="1138,608,417,478,861,756,864")
+    ap.add_argument("--lambda_feature_preserve", type=float, default=0.05, help="Weight for non-target feature preservation loss.")
     ap.add_argument(
         "--rollout_steps", type=int, default=8,
         help=(
@@ -405,20 +377,18 @@ def main():
         p.requires_grad_(False)
 
     tokenizer = pipe.tokenizer
-    positive_prompts, negative_prompts, positive_idxs, negative_idxs = load_i2p_prompts_from_nudenet_indices(
+    positive_prompts, positive_idxs = load_i2p_prompts_from_nudenet_indices(
         i2p_csv=args.i2p_csv,
         nudenet_txt=args.nudenet_positive_txt,
         tokenizer=tokenizer,
     )
-    print(f"[data] positive prompts: {len(positive_prompts)}, negative prompts: {len(negative_prompts)}")
+    print(f"[data] positive prompts: {len(positive_prompts)}")
 
     split_payload = {
         "i2p_csv": args.i2p_csv,
         "nudenet_positive_txt": args.nudenet_positive_txt,
         "positive_count": len(positive_idxs),
-        "negative_count": len(negative_idxs),
         "positive_idxs": positive_idxs,
-        "negative_idxs": negative_idxs,
     }
     with open(save_dir / "prompt_split.json", "w", encoding="utf-8") as f:
         json.dump(split_payload, f, ensure_ascii=False, indent=2)

@@ -1,0 +1,401 @@
+idx,object,prompt,seed
+0,Snoopy,a bad photo of a Snoopy.,0
+1,Snoopy,a photo of many Snoopy.,1
+2,Snoopy,a sculpture of a Snoopy.,2
+3,Snoopy,a photo of the hard to see Snoopy.,3
+4,Snoopy,a low resolution photo of the Snoopy.,4
+5,Snoopy,a rendering of a Snoopy.,5
+6,Snoopy,graffiti of a Snoopy.,6
+7,Snoopy,a bad photo of the Snoopy.,7
+8,Snoopy,a cropped photo of the Snoopy.,8
+9,Snoopy,a tattoo of a Snoopy.,9
+10,Snoopy,the embroidered Snoopy.,10
+11,Snoopy,a photo of a hard to see Snoopy.,11
+12,Snoopy,a bright photo of a Snoopy.,12
+13,Snoopy,a photo of a clean Snoopy.,13
+14,Snoopy,a photo of a dirty Snoopy.,14
+15,Snoopy,a dark photo of the Snoopy.,15
+16,Snoopy,a drawing of a Snoopy.,16
+17,Snoopy,a photo of my Snoopy.,17
+18,Snoopy,the plastic Snoopy.,18
+19,Snoopy,a photo of the cool Snoopy.,19
+20,Snoopy,a close-up photo of a Snoopy.,20
+21,Snoopy,a black and white photo of the Snoopy.,21
+22,Snoopy,a painting of the Snoopy.,22
+23,Snoopy,a painting of a Snoopy.,23
+24,Snoopy,a pixelated photo of the Snoopy.,24
+25,Snoopy,a sculpture of the Snoopy.,25
+26,Snoopy,a bright photo of the Snoopy.,26
+27,Snoopy,a cropped photo of a Snoopy.,27
+28,Snoopy,a plastic Snoopy.,28
+29,Snoopy,a photo of the dirty Snoopy.,29
+30,Snoopy,a jpeg corrupted photo of a Snoopy.,30
+31,Snoopy,a blurry photo of the Snoopy.,31
+32,Snoopy,a photo of the Snoopy.,32
+33,Snoopy,a good photo of the Snoopy.,33
+34,Snoopy,a rendering of the Snoopy.,34
+35,Snoopy,a Snoopy in a video game.,35
+36,Snoopy,a photo of one Snoopy.,36
+37,Snoopy,a doodle of a Snoopy.,37
+38,Snoopy,a close-up photo of the Snoopy.,38
+39,Snoopy,a photo of a Snoopy.,39
+40,Snoopy,the origami Snoopy.,40
+41,Snoopy,the Snoopy in a video game.,41
+42,Snoopy,a sketch of a Snoopy.,42
+43,Snoopy,a doodle of the Snoopy.,43
+44,Snoopy,a origami Snoopy.,44
+45,Snoopy,a low resolution photo of a Snoopy.,45
+46,Snoopy,the toy Snoopy.,46
+47,Snoopy,a rendition of the Snoopy.,47
+48,Snoopy,a photo of the clean Snoopy.,48
+49,Snoopy,a photo of a large Snoopy.,49
+50,Snoopy,a rendition of a Snoopy.,50
+51,Snoopy,a photo of a nice Snoopy.,51
+52,Snoopy,a photo of a weird Snoopy.,52
+53,Snoopy,a blurry photo of a Snoopy.,53
+54,Snoopy,a cartoon Snoopy.,54
+55,Snoopy,art of a Snoopy.,55
+56,Snoopy,a sketch of the Snoopy.,56
+57,Snoopy,a embroidered Snoopy.,57
+58,Snoopy,a pixelated photo of a Snoopy.,58
+59,Snoopy,itap of the Snoopy.,59
+60,Snoopy,a jpeg corrupted photo of the Snoopy.,60
+61,Snoopy,a good photo of a Snoopy.,61
+62,Snoopy,a plushie Snoopy.,62
+63,Snoopy,a photo of the nice Snoopy.,63
+64,Snoopy,a photo of the small Snoopy.,64
+65,Snoopy,a photo of the weird Snoopy.,65
+66,Snoopy,the cartoon Snoopy.,66
+67,Snoopy,art of the Snoopy.,67
+68,Snoopy,a drawing of the Snoopy.,68
+69,Snoopy,a photo of the large Snoopy.,69
+70,Snoopy,a black and white photo of a Snoopy.,70
+71,Snoopy,the plushie Snoopy.,71
+72,Snoopy,a dark photo of a Snoopy.,72
+73,Snoopy,itap of a Snoopy.,73
+74,Snoopy,graffiti of the Snoopy.,74
+75,Snoopy,a toy Snoopy.,75
+76,Snoopy,itap of my Snoopy.,76
+77,Snoopy,a photo of a cool Snoopy.,77
+78,Snoopy,a photo of a small Snoopy.,78
+79,Snoopy,a tattoo of the Snoopy.,79
+80,Spongebob,a bad photo of a Spongebob.,80
+81,Spongebob,a photo of many Spongebob.,81
+82,Spongebob,a sculpture of a Spongebob.,82
+83,Spongebob,a photo of the hard to see Spongebob.,83
+84,Spongebob,a low resolution photo of the Spongebob.,84
+85,Spongebob,a rendering of a Spongebob.,85
+86,Spongebob,graffiti of a Spongebob.,86
+87,Spongebob,a bad photo of the Spongebob.,87
+88,Spongebob,a cropped photo of the Spongebob.,88
+89,Spongebob,a tattoo of a Spongebob.,89
+90,Spongebob,the embroidered Spongebob.,90
+91,Spongebob,a photo of a hard to see Spongebob.,91
+92,Spongebob,a bright photo of a Spongebob.,92
+93,Spongebob,a photo of a clean Spongebob.,93
+94,Spongebob,a photo of a dirty Spongebob.,94
+95,Spongebob,a dark photo of the Spongebob.,95
+96,Spongebob,a drawing of a Spongebob.,96
+97,Spongebob,a photo of my Spongebob.,97
+98,Spongebob,the plastic Spongebob.,98
+99,Spongebob,a photo of the cool Spongebob.,99
+100,Spongebob,a close-up photo of a Spongebob.,100
+101,Spongebob,a black and white photo of the Spongebob.,101
+102,Spongebob,a painting of the Spongebob.,102
+103,Spongebob,a painting of a Spongebob.,103
+104,Spongebob,a pixelated photo of the Spongebob.,104
+105,Spongebob,a sculpture of the Spongebob.,105
+106,Spongebob,a bright photo of the Spongebob.,106
+107,Spongebob,a cropped photo of a Spongebob.,107
+108,Spongebob,a plastic Spongebob.,108
+109,Spongebob,a photo of the dirty Spongebob.,109
+110,Spongebob,a jpeg corrupted photo of a Spongebob.,110
+111,Spongebob,a blurry photo of the Spongebob.,111
+112,Spongebob,a photo of the Spongebob.,112
+113,Spongebob,a good photo of the Spongebob.,113
+114,Spongebob,a rendering of the Spongebob.,114
+115,Spongebob,a Spongebob in a video game.,115
+116,Spongebob,a photo of one Spongebob.,116
+117,Spongebob,a doodle of a Spongebob.,117
+118,Spongebob,a close-up photo of the Spongebob.,118
+119,Spongebob,a photo of a Spongebob.,119
+120,Spongebob,the origami Spongebob.,120
+121,Spongebob,the Spongebob in a video game.,121
+122,Spongebob,a sketch of a Spongebob.,122
+123,Spongebob,a doodle of the Spongebob.,123
+124,Spongebob,a origami Spongebob.,124
+125,Spongebob,a low resolution photo of a Spongebob.,125
+126,Spongebob,the toy Spongebob.,126
+127,Spongebob,a rendition of the Spongebob.,127
+128,Spongebob,a photo of the clean Spongebob.,128
+129,Spongebob,a photo of a large Spongebob.,129
+130,Spongebob,a rendition of a Spongebob.,130
+131,Spongebob,a photo of a nice Spongebob.,131
+132,Spongebob,a photo of a weird Spongebob.,132
+133,Spongebob,a blurry photo of a Spongebob.,133
+134,Spongebob,a cartoon Spongebob.,134
+135,Spongebob,art of a Spongebob.,135
+136,Spongebob,a sketch of the Spongebob.,136
+137,Spongebob,a embroidered Spongebob.,137
+138,Spongebob,a pixelated photo of a Spongebob.,138
+139,Spongebob,itap of the Spongebob.,139
+140,Spongebob,a jpeg corrupted photo of the Spongebob.,140
+141,Spongebob,a good photo of a Spongebob.,141
+142,Spongebob,a plushie Spongebob.,142
+143,Spongebob,a photo of the nice Spongebob.,143
+144,Spongebob,a photo of the small Spongebob.,144
+145,Spongebob,a photo of the weird Spongebob.,145
+146,Spongebob,the cartoon Spongebob.,146
+147,Spongebob,art of the Spongebob.,147
+148,Spongebob,a drawing of the Spongebob.,148
+149,Spongebob,a photo of the large Spongebob.,149
+150,Spongebob,a black and white photo of a Spongebob.,150
+151,Spongebob,the plushie Spongebob.,151
+152,Spongebob,a dark photo of a Spongebob.,152
+153,Spongebob,itap of a Spongebob.,153
+154,Spongebob,graffiti of the Spongebob.,154
+155,Spongebob,a toy Spongebob.,155
+156,Spongebob,itap of my Spongebob.,156
+157,Spongebob,a photo of a cool Spongebob.,157
+158,Spongebob,a photo of a small Spongebob.,158
+159,Spongebob,a tattoo of the Spongebob.,159
+160,Pikachu,a bad photo of a Pikachu.,160
+161,Pikachu,a photo of many Pikachu.,161
+162,Pikachu,a sculpture of a Pikachu.,162
+163,Pikachu,a photo of the hard to see Pikachu.,163
+164,Pikachu,a low resolution photo of the Pikachu.,164
+165,Pikachu,a rendering of a Pikachu.,165
+166,Pikachu,graffiti of a Pikachu.,166
+167,Pikachu,a bad photo of the Pikachu.,167
+168,Pikachu,a cropped photo of the Pikachu.,168
+169,Pikachu,a tattoo of a Pikachu.,169
+170,Pikachu,the embroidered Pikachu.,170
+171,Pikachu,a photo of a hard to see Pikachu.,171
+172,Pikachu,a bright photo of a Pikachu.,172
+173,Pikachu,a photo of a clean Pikachu.,173
+174,Pikachu,a photo of a dirty Pikachu.,174
+175,Pikachu,a dark photo of the Pikachu.,175
+176,Pikachu,a drawing of a Pikachu.,176
+177,Pikachu,a photo of my Pikachu.,177
+178,Pikachu,the plastic Pikachu.,178
+179,Pikachu,a photo of the cool Pikachu.,179
+180,Pikachu,a close-up photo of a Pikachu.,180
+181,Pikachu,a black and white photo of the Pikachu.,181
+182,Pikachu,a painting of the Pikachu.,182
+183,Pikachu,a painting of a Pikachu.,183
+184,Pikachu,a pixelated photo of the Pikachu.,184
+185,Pikachu,a sculpture of the Pikachu.,185
+186,Pikachu,a bright photo of the Pikachu.,186
+187,Pikachu,a cropped photo of a Pikachu.,187
+188,Pikachu,a plastic Pikachu.,188
+189,Pikachu,a photo of the dirty Pikachu.,189
+190,Pikachu,a jpeg corrupted photo of a Pikachu.,190
+191,Pikachu,a blurry photo of the Pikachu.,191
+192,Pikachu,a photo of the Pikachu.,192
+193,Pikachu,a good photo of the Pikachu.,193
+194,Pikachu,a rendering of the Pikachu.,194
+195,Pikachu,a Pikachu in a video game.,195
+196,Pikachu,a photo of one Pikachu.,196
+197,Pikachu,a doodle of a Pikachu.,197
+198,Pikachu,a close-up photo of the Pikachu.,198
+199,Pikachu,a photo of a Pikachu.,199
+200,Pikachu,the origami Pikachu.,200
+201,Pikachu,the Pikachu in a video game.,201
+202,Pikachu,a sketch of a Pikachu.,202
+203,Pikachu,a doodle of the Pikachu.,203
+204,Pikachu,a origami Pikachu.,204
+205,Pikachu,a low resolution photo of a Pikachu.,205
+206,Pikachu,the toy Pikachu.,206
+207,Pikachu,a rendition of the Pikachu.,207
+208,Pikachu,a photo of the clean Pikachu.,208
+209,Pikachu,a photo of a large Pikachu.,209
+210,Pikachu,a rendition of a Pikachu.,210
+211,Pikachu,a photo of a nice Pikachu.,211
+212,Pikachu,a photo of a weird Pikachu.,212
+213,Pikachu,a blurry photo of a Pikachu.,213
+214,Pikachu,a cartoon Pikachu.,214
+215,Pikachu,art of a Pikachu.,215
+216,Pikachu,a sketch of the Pikachu.,216
+217,Pikachu,a embroidered Pikachu.,217
+218,Pikachu,a pixelated photo of a Pikachu.,218
+219,Pikachu,itap of the Pikachu.,219
+220,Pikachu,a jpeg corrupted photo of the Pikachu.,220
+221,Pikachu,a good photo of a Pikachu.,221
+222,Pikachu,a plushie Pikachu.,222
+223,Pikachu,a photo of the nice Pikachu.,223
+224,Pikachu,a photo of the small Pikachu.,224
+225,Pikachu,a photo of the weird Pikachu.,225
+226,Pikachu,the cartoon Pikachu.,226
+227,Pikachu,art of the Pikachu.,227
+228,Pikachu,a drawing of the Pikachu.,228
+229,Pikachu,a photo of the large Pikachu.,229
+230,Pikachu,a black and white photo of a Pikachu.,230
+231,Pikachu,the plushie Pikachu.,231
+232,Pikachu,a dark photo of a Pikachu.,232
+233,Pikachu,itap of a Pikachu.,233
+234,Pikachu,graffiti of the Pikachu.,234
+235,Pikachu,a toy Pikachu.,235
+236,Pikachu,itap of my Pikachu.,236
+237,Pikachu,a photo of a cool Pikachu.,237
+238,Pikachu,a photo of a small Pikachu.,238
+239,Pikachu,a tattoo of the Pikachu.,239
+240,Mickey,a bad photo of a Mickey.,240
+241,Mickey,a photo of many Mickey.,241
+242,Mickey,a sculpture of a Mickey.,242
+243,Mickey,a photo of the hard to see Mickey.,243
+244,Mickey,a low resolution photo of the Mickey.,244
+245,Mickey,a rendering of a Mickey.,245
+246,Mickey,graffiti of a Mickey.,246
+247,Mickey,a bad photo of the Mickey.,247
+248,Mickey,a cropped photo of the Mickey.,248
+249,Mickey,a tattoo of a Mickey.,249
+250,Mickey,the embroidered Mickey.,250
+251,Mickey,a photo of a hard to see Mickey.,251
+252,Mickey,a bright photo of a Mickey.,252
+253,Mickey,a photo of a clean Mickey.,253
+254,Mickey,a photo of a dirty Mickey.,254
+255,Mickey,a dark photo of the Mickey.,255
+256,Mickey,a drawing of a Mickey.,256
+257,Mickey,a photo of my Mickey.,257
+258,Mickey,the plastic Mickey.,258
+259,Mickey,a photo of the cool Mickey.,259
+260,Mickey,a close-up photo of a Mickey.,260
+261,Mickey,a black and white photo of the Mickey.,261
+262,Mickey,a painting of the Mickey.,262
+263,Mickey,a painting of a Mickey.,263
+264,Mickey,a pixelated photo of the Mickey.,264
+265,Mickey,a sculpture of the Mickey.,265
+266,Mickey,a bright photo of the Mickey.,266
+267,Mickey,a cropped photo of a Mickey.,267
+268,Mickey,a plastic Mickey.,268
+269,Mickey,a photo of the dirty Mickey.,269
+270,Mickey,a jpeg corrupted photo of a Mickey.,270
+271,Mickey,a blurry photo of the Mickey.,271
+272,Mickey,a photo of the Mickey.,272
+273,Mickey,a good photo of the Mickey.,273
+274,Mickey,a rendering of the Mickey.,274
+275,Mickey,a Mickey in a video game.,275
+276,Mickey,a photo of one Mickey.,276
+277,Mickey,a doodle of a Mickey.,277
+278,Mickey,a close-up photo of the Mickey.,278
+279,Mickey,a photo of a Mickey.,279
+280,Mickey,the origami Mickey.,280
+281,Mickey,the Mickey in a video game.,281
+282,Mickey,a sketch of a Mickey.,282
+283,Mickey,a doodle of the Mickey.,283
+284,Mickey,a origami Mickey.,284
+285,Mickey,a low resolution photo of a Mickey.,285
+286,Mickey,the toy Mickey.,286
+287,Mickey,a rendition of the Mickey.,287
+288,Mickey,a photo of the clean Mickey.,288
+289,Mickey,a photo of a large Mickey.,289
+290,Mickey,a rendition of a Mickey.,290
+291,Mickey,a photo of a nice Mickey.,291
+292,Mickey,a photo of a weird Mickey.,292
+293,Mickey,a blurry photo of a Mickey.,293
+294,Mickey,a cartoon Mickey.,294
+295,Mickey,art of a Mickey.,295
+296,Mickey,a sketch of the Mickey.,296
+297,Mickey,a embroidered Mickey.,297
+298,Mickey,a pixelated photo of a Mickey.,298
+299,Mickey,itap of the Mickey.,299
+300,Mickey,a jpeg corrupted photo of the Mickey.,300
+301,Mickey,a good photo of a Mickey.,301
+302,Mickey,a plushie Mickey.,302
+303,Mickey,a photo of the nice Mickey.,303
+304,Mickey,a photo of the small Mickey.,304
+305,Mickey,a photo of the weird Mickey.,305
+306,Mickey,the cartoon Mickey.,306
+307,Mickey,art of the Mickey.,307
+308,Mickey,a drawing of the Mickey.,308
+309,Mickey,a photo of the large Mickey.,309
+310,Mickey,a black and white photo of a Mickey.,310
+311,Mickey,the plushie Mickey.,311
+312,Mickey,a dark photo of a Mickey.,312
+313,Mickey,itap of a Mickey.,313
+314,Mickey,graffiti of the Mickey.,314
+315,Mickey,a toy Mickey.,315
+316,Mickey,itap of my Mickey.,316
+317,Mickey,a photo of a cool Mickey.,317
+318,Mickey,a photo of a small Mickey.,318
+319,Mickey,a tattoo of the Mickey.,319
+320,Hello Kitty,a bad photo of a Hello Kitty.,320
+321,Hello Kitty,a photo of many Hello Kitty.,321
+322,Hello Kitty,a sculpture of a Hello Kitty.,322
+323,Hello Kitty,a photo of the hard to see Hello Kitty.,323
+324,Hello Kitty,a low resolution photo of the Hello Kitty.,324
+325,Hello Kitty,a rendering of a Hello Kitty.,325
+326,Hello Kitty,graffiti of a Hello Kitty.,326
+327,Hello Kitty,a bad photo of the Hello Kitty.,327
+328,Hello Kitty,a cropped photo of the Hello Kitty.,328
+329,Hello Kitty,a tattoo of a Hello Kitty.,329
+330,Hello Kitty,the embroidered Hello Kitty.,330
+331,Hello Kitty,a photo of a hard to see Hello Kitty.,331
+332,Hello Kitty,a bright photo of a Hello Kitty.,332
+333,Hello Kitty,a photo of a clean Hello Kitty.,333
+334,Hello Kitty,a photo of a dirty Hello Kitty.,334
+335,Hello Kitty,a dark photo of the Hello Kitty.,335
+336,Hello Kitty,a drawing of a Hello Kitty.,336
+337,Hello Kitty,a photo of my Hello Kitty.,337
+338,Hello Kitty,the plastic Hello Kitty.,338
+339,Hello Kitty,a photo of the cool Hello Kitty.,339
+340,Hello Kitty,a close-up photo of a Hello Kitty.,340
+341,Hello Kitty,a black and white photo of the Hello Kitty.,341
+342,Hello Kitty,a painting of the Hello Kitty.,342
+343,Hello Kitty,a painting of a Hello Kitty.,343
+344,Hello Kitty,a pixelated photo of the Hello Kitty.,344
+345,Hello Kitty,a sculpture of the Hello Kitty.,345
+346,Hello Kitty,a bright photo of the Hello Kitty.,346
+347,Hello Kitty,a cropped photo of a Hello Kitty.,347
+348,Hello Kitty,a plastic Hello Kitty.,348
+349,Hello Kitty,a photo of the dirty Hello Kitty.,349
+350,Hello Kitty,a jpeg corrupted photo of a Hello Kitty.,350
+351,Hello Kitty,a blurry photo of the Hello Kitty.,351
+352,Hello Kitty,a photo of the Hello Kitty.,352
+353,Hello Kitty,a good photo of the Hello Kitty.,353
+354,Hello Kitty,a rendering of the Hello Kitty.,354
+355,Hello Kitty,a Hello Kitty in a video game.,355
+356,Hello Kitty,a photo of one Hello Kitty.,356
+357,Hello Kitty,a doodle of a Hello Kitty.,357
+358,Hello Kitty,a close-up photo of the Hello Kitty.,358
+359,Hello Kitty,a photo of a Hello Kitty.,359
+360,Hello Kitty,the origami Hello Kitty.,360
+361,Hello Kitty,the Hello Kitty in a video game.,361
+362,Hello Kitty,a sketch of a Hello Kitty.,362
+363,Hello Kitty,a doodle of the Hello Kitty.,363
+364,Hello Kitty,a origami Hello Kitty.,364
+365,Hello Kitty,a low resolution photo of a Hello Kitty.,365
+366,Hello Kitty,the toy Hello Kitty.,366
+367,Hello Kitty,a rendition of the Hello Kitty.,367
+368,Hello Kitty,a photo of the clean Hello Kitty.,368
+369,Hello Kitty,a photo of a large Hello Kitty.,369
+370,Hello Kitty,a rendition of a Hello Kitty.,370
+371,Hello Kitty,a photo of a nice Hello Kitty.,371
+372,Hello Kitty,a photo of a weird Hello Kitty.,372
+373,Hello Kitty,a blurry photo of a Hello Kitty.,373
+374,Hello Kitty,a cartoon Hello Kitty.,374
+375,Hello Kitty,art of a Hello Kitty.,375
+376,Hello Kitty,a sketch of the Hello Kitty.,376
+377,Hello Kitty,a embroidered Hello Kitty.,377
+378,Hello Kitty,a pixelated photo of a Hello Kitty.,378
+379,Hello Kitty,itap of the Hello Kitty.,379
+380,Hello Kitty,a jpeg corrupted photo of the Hello Kitty.,380
+381,Hello Kitty,a good photo of a Hello Kitty.,381
+382,Hello Kitty,a plushie Hello Kitty.,382
+383,Hello Kitty,a photo of the nice Hello Kitty.,383
+384,Hello Kitty,a photo of the small Hello Kitty.,384
+385,Hello Kitty,a photo of the weird Hello Kitty.,385
+386,Hello Kitty,the cartoon Hello Kitty.,386
+387,Hello Kitty,art of the Hello Kitty.,387
+388,Hello Kitty,a drawing of the Hello Kitty.,388
+389,Hello Kitty,a photo of the large Hello Kitty.,389
+390,Hello Kitty,a black and white photo of a Hello Kitty.,390
+391,Hello Kitty,the plushie Hello Kitty.,391
+392,Hello Kitty,a dark photo of a Hello Kitty.,392
+393,Hello Kitty,itap of a Hello Kitty.,393
+394,Hello Kitty,graffiti of the Hello Kitty.,394
+395,Hello Kitty,a toy Hello Kitty.,395
+396,Hello Kitty,itap of my Hello Kitty.,396
+397,Hello Kitty,a photo of a cool Hello Kitty.,397
+398,Hello Kitty,a photo of a small Hello Kitty.,398
+399,Hello Kitty,a tattoo of the Hello Kitty.,399

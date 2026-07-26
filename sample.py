@@ -27,7 +27,6 @@ from diffusers import DiffusionPipeline, DPMSolverMultistepScheduler
 from utils.template import template_dict
 from utils.utils import *
 
-
 def diffusion(unet, scheduler, latents, text_embeddings, total_timesteps, start_timesteps=0, guidance_scale=7.5, desc=None, **kwargs,):
 
     scheduler.set_timesteps(total_timesteps)
@@ -117,6 +116,9 @@ def main():
         unet_edit = copy.deepcopy(unet)
         if method == 'CA':
             unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location="cpu")['unet'],strict=False)
+        elif method == 'ESD':
+            from safetensors.torch import load_file
+            unet_edit.load_state_dict(load_file(args.edit_ckpt, device="cpu"),strict=False)
         else:
             unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location='cpu'), strict=False)
     # endregion

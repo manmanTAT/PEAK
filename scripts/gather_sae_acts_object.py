@@ -22,9 +22,10 @@ from diffusers.utils.import_utils import is_xformers_available
 
 from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
 from SAE.sae import Sae
-from utils.template import imagenet_templates
+from utils.template import imagenet_templates, painting_templates
 
 OBJECT_CLASSES = ["Snoopy", "Spongebob", "Pikachu", "Mickey", "Hello Kitty"]
+STYLE_CLASSES = ["Van Gogh", "Picasso", "Monet", "Paul Gauguin", "Caravaggio"]
 
 torch.backends.cuda.matmul.allow_tf32 = True
 torch._inductor.config.conv_1x1_as_mm = True
@@ -42,8 +43,46 @@ def build_object_prompts():
     }
 
 
-def main(checkpoint_path, hookpoint, pipe_path, save_dir, save_name, batch_size=10, steps=20, seed=188):
-    prompts_dict = build_object_prompts()
+def build_style_prompts():
+    if len(painting_templates) != 30:
+        raise ValueError(f"Expected 30 painting templates, got {len(painting_templates)}")
+    return {
+        style: [template.format(style) for template in painting_templates]
+        for style in STYLE_CLASSES
+    }
+
+
+def spatial_top_mean(x, frac):
+    """x: [steps, positions, features] -> [steps, features]."""
+    positions = x.shape[1]
+    k = max(1, int(round(positions * frac)))
+    return torch.topk(x.float(), k=k, dim=1).values.mean(dim=1).to(dtype=torch.float16)
+
+
+def main(
+    checkpoint_path,
+    hookpoint,
+    pipe_path,
+    save_dir,
+    save_name,
+    batch_size=10,
+    steps=20,
+    seed=188,
+    save_spatial_stats=True,
+    spatial_top_frac=0.05,
+    legacy_output=False,
+    concept_type="object",
+):
+    if concept_type == "object":
+        prompts_dict = build_object_prompts()
+        class_names = OBJECT_CLASSES
+        template_source = "imagenet_templates"
+    elif concept_type == "style":
+        prompts_dict = build_style_prompts()
+        class_names = STYLE_CLASSES
+        template_source = "painting_templates"
+    else:
+        raise ValueError("concept_type must be 'object' or 'style'")
     for obj, prompts in prompts_dict.items():
         print(f"{obj}: {len(prompts)} prompts")
 
@@ -59,13 +98,19 @@ def main(checkpoint_path, hookpoint, pipe_path, save_dir, save_name, batch_size=
         print("Enabling xFormers memory efficient attention")
         pipe.unet.enable_xformers_memory_efficient_attention()
 
-    dataset_latents_dict = {}
+    mean_latents_dict = {}
+    max_latents_dict = {}
+    top_mean_latents_dict = {}
+    active_frac_dict = {}
     progress_bar = tqdm.tqdm(list(prompts_dict.keys()), total=len(prompts_dict))
     for class_avail in progress_bar:
         progress_bar.set_description(f"Processing class: {class_avail}")
         prompts = prompts_dict[class_avail]
 
-        sae_latents = []
+        mean_latents = []
+        max_latents = []
+        top_mean_latents = []
+        active_frac_latents = []
         with torch.no_grad():
             for start in tqdm.trange(0, len(prompts), batch_size, desc=f"Batches for {class_avail}"):
                 batch_prompts = prompts[start : start + batch_size]
@@ -96,21 +141,60 @@ def main(checkpoint_path, hookpoint, pipe_path, save_dir, save_name, batch_size=
                     ).scatter(-1, top_indices, top_acts)
 
                     sae_out = sae_out.reshape(steps, -1, sae.num_latents).cpu()
-                    sae_latents.append(sae_out.mean(1).to(dtype=torch.float16))
+                    mean_latents.append(sae_out.mean(1).to(dtype=torch.float16))
+                    if save_spatial_stats:
+                        max_latents.append(sae_out.max(1).values.to(dtype=torch.float16))
+                        top_mean_latents.append(
+                            spatial_top_mean(sae_out, float(spatial_top_frac))
+                        )
+                        active_frac_latents.append(
+                            (sae_out > 0).float().mean(1).to(dtype=torch.float16)
+                        )
 
                 del acts_cache, activations
                 torch.cuda.empty_cache()
 
-        stacked = torch.stack(sae_latents)
-        assert stacked.shape == (len(prompts), steps, sae.num_latents), stacked.shape
-        dataset_latents_dict[class_avail] = stacked
-        print(f"{class_avail}: saved shape {tuple(stacked.shape)}")
+        mean_stacked = torch.stack(mean_latents)
+        assert mean_stacked.shape == (len(prompts), steps, sae.num_latents), mean_stacked.shape
+        mean_latents_dict[class_avail] = mean_stacked
+        print(f"{class_avail}: mean shape {tuple(mean_stacked.shape)}")
+
+        if save_spatial_stats:
+            max_latents_dict[class_avail] = torch.stack(max_latents)
+            top_mean_latents_dict[class_avail] = torch.stack(top_mean_latents)
+            active_frac_dict[class_avail] = torch.stack(active_frac_latents)
+            print(
+                f"{class_avail}: spatial stats shape "
+                f"{tuple(max_latents_dict[class_avail].shape)}"
+            )
 
     os.makedirs(save_dir, exist_ok=True)
     save_path = os.path.join(save_dir, save_name)
+    if legacy_output or not save_spatial_stats:
+        payload = mean_latents_dict
+    else:
+        payload = {
+            "version": 2,
+            "hookpoint": hookpoint,
+            "steps": int(steps),
+            "seed": int(seed),
+            "spatial_top_frac": float(spatial_top_frac),
+            "concept_type": concept_type,
+            "template_source": template_source,
+            "class_names": class_names,
+            "object_classes": class_names if concept_type == "object" else [],
+            "style_classes": class_names if concept_type == "style" else [],
+            "prompts": prompts_dict,
+            "stats": {
+                "mean": mean_latents_dict,
+                "max": max_latents_dict,
+                "top_mean": top_mean_latents_dict,
+                "active_frac": active_frac_dict,
+            },
+        }
     with open(save_path, "wb") as f:
-        pickle.dump(dataset_latents_dict, f)
-    print(f"Saved {len(dataset_latents_dict)} classes to {save_path}")
+        pickle.dump(payload, f)
+    print(f"Saved {len(mean_latents_dict)} classes to {save_path}")
 
 
 if __name__ == "__main__":

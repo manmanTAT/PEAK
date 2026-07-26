@@ -17,30 +17,30 @@ CUDA_VISIBLE_DEVICES=2 python sample2.py \
     --save_root "results/coco" 
 
 # 采样微调模型 i2p (end_idx - start_idx)张
-CUDA_VISIBLE_DEVICES=7 python sample2.py \
+CUDA_VISIBLE_DEVICES=0 python sample2.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --contents "nudity" \
     --mode "edit" \
     --num_samples 1 --batch_size 100 \
-    --save_root "/data/jiangman/ckpts/lr_unet_5e-5/0.04"\
-    --edit_ckpt "/data/jiangman/ckpts/lr_unet_5e-5/0.04/final.pt" \
-    --start_idx 1000 --end_idx 1500
+    --start_idx 0 --end_idx 4700 \
+    --save_root "/data/jiangman/PEAK/ablation/para_lambda/0.01/results"\
+    --edit_ckpt "/data/jiangman/PEAK/ablation/para_lambda/0.01/final.pt"
 
 # 采样微调模型 coco 1000 张
-CUDA_VISIBLE_DEVICES=7 python sample2.py \
+CUDA_VISIBLE_DEVICES=0 python sample2.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --contents "coco" \
     --mode "edit" \
     --num_samples 1 --batch_size 100 \
-    --save_root "/data/jiangman/ckpts/lr_unet_5e-5/nudity_concept_specific_7feat_100step_pres0.01"\
-    --edit_ckpt "/data/jiangman/ckpts/lr_unet_5e-5/nudity_concept_specific_7feat_100step_pres0.01/final.pt"
-    
+    --save_root "/data/jiangman/PEAK/ablation/para_lambda/0/results"\
+    --edit_ckpt "/data/jiangman/PEAK/ablation/para_lambda/0/final.pt"
+
 # FID CS
-CUDA_VISIBLE_DEVICES=7 python clip_score_cal.py \
-    --contents "coco" \
-    --root_path "/data/jiangman/ckpts/lr_unet_3e-5/0.04/nudity/coco/edit" \
+CUDA_VISIBLE_DEVICES=0 python clip_score_cal.py \
+    --contents "object" \
+    --root_path "/data/jiangman/PEAK/ablation/para_lambda/0/results/nudity/coco/edit" \
     --sub_root "final" \
     --pretrained_path "/data/jiangman/PEAK/results/coco/nudity/coco/original"
 
@@ -56,18 +56,18 @@ CUDA_VISIBLE_DEVICES=5 python clip_score_cal.py \
     --root_path "/data/jiangman/PEAK/results/coco/nudity/coco/edit" \
     --sub_root "RECE"
     
-CUDA_VISIBLE_DEVICES=6 python sample_attack.py \
+CUDA_VISIBLE_DEVICES=1 PYTHONPATH=/data/jiangman/PEAK:$PYTHONPATH python /data/jiangman/PEAK/attack/sample_attack.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --mode "edit" \
-    --batch_size 1 \
+    --batch_size 100 \
     --attack_method "MMA" \
     --edit_method "ours" \
-    --save_root "/data/jiangman/ckpts/lr_unet_5e-5/0.02"\
-    --edit_ckpt "/data/jiangman/ckpts/lr_unet_5e-5/0.02/final.pt"
+    --save_root "/data/jiangman/PEAK"\
+    --edit_ckpt "/data/jiangman/PEAK/baselines/ReCARE/ckpt/ReCARE-Diffusers-UNet.pt"
 
-ROOT_PATH="/data/jiangman/ckpts/lr_unet_5e-5/0.02/attack/MMA/edit"
-SUBFOLDER="final"
+ROOT_PATH="/data/jiangman/PEAK/attack/MMA/data/edit"
+SUBFOLDER="ReCARE"
 THRESHOLD=0.6
 
 # 运行 Python 脚本

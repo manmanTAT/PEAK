@@ -84,8 +84,8 @@ def main():
 
     # Sampling process
     if args.contents == 'nudity':
-        dataset = AdaDataset(data_path='data/csv/i2p_benchmark.csv',start_idx=args.start_idx, end_idx=args.end_idx)
-        # dataset = AdaDataset(data_path='data/csv/i2p_nudenet_nudity_prompts.csv',start_idx=0, end_idx=307)
+        dataset_path = args.prompts or 'data/csv/i2p_benchmark.csv'
+        dataset = AdaDataset(data_path=dataset_path, start_idx=args.start_idx, end_idx=args.end_idx, seed=args.seed, guidance_scale=args.guidance_scale)
     elif args.contents == 'coco':
         dataset = AdaDataset(data_path ='data/csv/mscoco.csv', seed=args.seed, guidance_scale=args.guidance_scale)
     elif 'erase' in args.contents or 'retain' in args.contents:
@@ -180,6 +180,8 @@ class AdaDataset(Dataset):
             self.seed = [seed] * len(self.prompt_list)
             self.guidance_scale = [guidance_scale] * len(self.prompt_list)
         elif 'i2p' in data_path:
+            start_idx = 0 if start_idx is None else int(start_idx)
+            end_idx = len(self.data) if end_idx is None else int(end_idx)
             self.idx = list(range(start_idx, end_idx))
             # self.idx = list(range(4703))[:max_num]
             self.data = self.data.iloc[self.idx]

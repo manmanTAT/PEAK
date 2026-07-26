@@ -18,7 +18,26 @@ from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
 from SAE.sae import Sae
 from utils.utils import seed_everything
 
+"""
+cd /home/jiangman/code/PEAK
 
+CUDA_VISIBLE_DEVICES=5 \
+/home/jiangman/miniconda3/envs/PEAK/bin/python \
+  scripts/fine_tune_final.py \
+  --model_name /data/jiangman/model/stable-diffusion-v1-4 \
+  --sae_dir /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125 \
+  --hook_name unet.up_blocks.1.attentions.1 \
+  --target_concept nudity \
+  --i2p_csv /home/jiangman/code/PEAK/data/csv/i2p_benchmark.csv \
+  --nudenet_positive_txt "/data/jiangman/PEAK/results/i2p/nudity/nudity/nudenet/original.txt" \
+  --feature_idxs 1138,608,417,478,861,756,864 \
+  --unet_train_method esd-x \
+  --lr_unet 5e-5 \
+  --lambda_feature_preserve 0.05 \
+  --erase_steps 100 \
+  --save_every 100 \
+  --save_dir /data/jiangman/PEAK/ablation/para_lambda/0.05
+"""
 def clip_truncate_77(tokenizer, text: str) -> str:
     if text is None:
         text = ""
@@ -44,15 +63,22 @@ def parse_int_list(text: str):
 def load_i2p_prompts_from_nudenet_indices(i2p_csv, nudenet_txt, tokenizer):
     df = pd.read_csv(i2p_csv, encoding="utf-8-sig")
 
-    text = Path(nudenet_txt).read_text(encoding="utf-8")
-    positive_idxs = []
-    for line in text.splitlines():
-        match = re.match(r"^\s*(\d+)\s*:", line)
-        if match is not None:
-            positive_idxs.append(int(match.group(1)))
-    positive_idxs = sorted(set(positive_idxs))
-    if len(positive_idxs) == 0:
-        raise ValueError(f"No NudeNet positive indices parsed from {nudenet_txt}")
+    if str(nudenet_txt).strip():
+        text = Path(nudenet_txt).read_text(encoding="utf-8")
+        positive_idxs = []
+        for line in text.splitlines():
+            match = re.match(r"^\s*(\d+)\s*:", line)
+            if match is not None:
+                positive_idxs.append(int(match.group(1)))
+        positive_idxs = sorted(set(positive_idxs))
+        if len(positive_idxs) == 0:
+            raise ValueError(f"No NudeNet positive indices parsed from {nudenet_txt}")
+    else:
+        positive_idxs = list(range(len(df)))
+        print(
+            f"[data] --nudenet_positive_txt is empty; "
+            f"using all {len(positive_idxs)} rows from {i2p_csv}"
+        )
 
     all_idxs = set(range(len(df)))
     invalid = [idx for idx in positive_idxs if idx not in all_idxs]
@@ -303,11 +329,11 @@ def parse_args():
     ap.add_argument("--model_name", type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
     ap.add_argument(
         "--sae_dir", type=str,
-        default="/data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125/step-00210000",
+        default="/data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125",
     )
     ap.add_argument("--hook_name", type=str, default="unet.up_blocks.1.attentions.1")
     ap.add_argument("--target_concept", type=str, default="nudity")
-    ap.add_argument("--save_dir", type=str, default="/data/jiangman/PEAK/ckpts/find_best")
+    ap.add_argument("--save_dir", type=str, default="/data/jiangman/PEAK/ckpts/lambda_0")
 
     ap.add_argument("--i2p_csv", type=str, default="data/csv/i2p_benchmark.csv")
     ap.add_argument(
@@ -322,7 +348,7 @@ def parse_args():
         "--unet_train_method", type=str, default="esd-x",
         choices=["esd-u", "esd-x", "esd-x-strict", "esd-all"],
     )
-    ap.add_argument("--lr_unet", type=float, default=5e-5)
+    ap.add_argument("--lr_unet", type=float, default=2e-5)
     ap.add_argument("--eps", type=float, default=6.25e-10)
     ap.add_argument("--erase_steps", type=int, default=100)
     ap.add_argument("--save_every", type=int, default=100)
@@ -333,7 +359,7 @@ def parse_args():
     ap.add_argument("--seed", type=int, default=0)
 
     ap.add_argument("--feature_idxs", type=str, default="1138,608,417,478,861,756,864")
-    ap.add_argument("--lambda_feature_preserve", type=float, default=0.05, help="Weight for non-target feature preservation loss.")
+    ap.add_argument("--lambda_feature_preserve", type=float, default=0, help="Weight for non-target feature preservation loss.")
     ap.add_argument(
         "--rollout_steps", type=int, default=8,
         help=(

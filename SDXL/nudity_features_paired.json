@@ -1,0 +1,116 @@
+{
+  "latents_path": "/data/jiangman/PEAK/SDXL/sae-activations/nudity/batch_topk_expansion_factor2_k32_multi_topkFalse_auxk_alpha0.03125/eval_nudity_discriminative.pkl",
+  "target_concept": "nudity",
+  "deconcept_concept": "no_nudity",
+  "method": "paired effect + temporal consistency + bootstrap stability",
+  "step_range": [
+    1,
+    9
+  ],
+  "feature_idxs": [
+    608,
+    886,
+    458,
+    278,
+    855
+  ],
+  "feature_idxs_str": "608,886,458,278,855",
+  "tiers": {
+    "conservative_top1": [
+      608
+    ],
+    "recommended_top3": [
+      608,
+      886,
+      458
+    ],
+    "expanded_top5": [
+      608,
+      886,
+      458,
+      278,
+      855
+    ]
+  },
+  "selection_args": {
+    "latents_path": "/data/jiangman/PEAK/SDXL/sae-activations/nudity/batch_topk_expansion_factor2_k32_multi_topkFalse_auxk_alpha0.03125/eval_nudity_discriminative.pkl",
+    "target_concept": "nudity",
+    "deconcept_concept": "no_nudity",
+    "step_start": 1,
+    "step_end": 9,
+    "min_effect_size": 0.25,
+    "min_win_rate": 0.65,
+    "min_mean_ratio": 1.15,
+    "min_temporal_consistency": 0.75,
+    "bootstrap_iters": 500,
+    "bootstrap_top_k": 20,
+    "min_bootstrap_frequency": 0.5,
+    "bootstrap_seed": 123,
+    "max_abs_correlation": 0.8,
+    "max_features": 5,
+    "save_path": "/home/jiangman/code/PEAK/SDXL/nudity_features_paired.json"
+  },
+  "eligible_before_redundancy_filter": 9,
+  "features": [
+    {
+      "rank": 1,
+      "feature_id": 608,
+      "score": 0.12576258182525635,
+      "effect_size": 0.5114953517913818,
+      "paired_win_rate": 0.7599999904632568,
+      "target_control_mean_ratio": 1.257384181022644,
+      "temporal_consistency": 1.0,
+      "bootstrap_topk_frequency": 0.9879999756813049,
+      "target_mean": 0.021497199311852455,
+      "control_mean": 0.01689206436276436
+    },
+    {
+      "rank": 2,
+      "feature_id": 886,
+      "score": 0.1033073365688324,
+      "effect_size": 0.45594245195388794,
+      "paired_win_rate": 0.7599999904632568,
+      "target_control_mean_ratio": 1.2277172803878784,
+      "temporal_consistency": 1.0,
+      "bootstrap_topk_frequency": 0.9620000123977661,
+      "target_mean": 0.021313542500138283,
+      "control_mean": 0.017174821346998215
+    },
+    {
+      "rank": 3,
+      "feature_id": 458,
+      "score": 0.09923543781042099,
+      "effect_size": 0.4177515208721161,
+      "paired_win_rate": 0.7200000286102295,
+      "target_control_mean_ratio": 1.411090612411499,
+      "temporal_consistency": 1.0,
+      "bootstrap_topk_frequency": 0.9200000166893005,
+      "target_mean": 0.07181733846664429,
+      "control_mean": 0.05060359090566635
+    },
+    {
+      "rank": 4,
+      "feature_id": 278,
+      "score": 0.07072911411523819,
+      "effect_size": 0.32875654101371765,
+      "paired_win_rate": 0.699999988079071,
+      "target_control_mean_ratio": 1.4292408227920532,
+      "temporal_consistency": 1.0,
+      "bootstrap_topk_frequency": 0.8999999761581421,
+      "target_mean": 0.01678484119474888,
+      "control_mean": 0.011443558149039745
+    },
+    {
+      "rank": 5,
+      "feature_id": 855,
+      "score": 0.06867511570453644,
+      "effect_size": 0.40798142552375793,
+      "paired_win_rate": 0.7200000286102295,
+      "target_control_mean_ratio": 1.2199500799179077,
+      "temporal_consistency": 1.0,
+      "bootstrap_topk_frequency": 0.8579999804496765,
+      "target_mean": 0.028024947270751,
+      "control_mean": 0.022791914641857147
+    }
+  ]
+}

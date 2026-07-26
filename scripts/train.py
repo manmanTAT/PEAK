@@ -32,7 +32,8 @@ class RunConfig(TrainConfig):
     seed: int = 42
     device: str = "cuda"
     num_epochs: int = 50
-    activations_base: str = "activations/laion-coco-aesthetic/stable-diffusion-v1-4/output"
+    activations_base: str = "/data/jiangman/PEAK/activations/laion-coco-aesthetic/stable-diffusion-v1-4/output"
+    save_root: str = "/data/jiangman/PEAK/sae-ckpts"
 
 def get_training_dataset_dirs(activations_base: str, hookpoint: str):
     hook_root = os.path.join(activations_base, hookpoint)

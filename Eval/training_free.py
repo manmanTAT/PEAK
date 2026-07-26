@@ -18,7 +18,23 @@ from tqdm import tqdm
 from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
 from utils.utils import get_text_embedding, get_token, process_img, seed_everything
 from visualize_tgt_feature_heatmap import load_sae
-
+"""
+CUDA_VISIBLE_DEVICES=7 python Eval/training_free.py \
+  --csv_path data/i2p_nudenet_nudity_prompts.csv \
+  --feature_idxs "1138,861,864,608,478,756" \
+  --hook_name unet.up_blocks.1.attentions.1 \
+  --sae_dir /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125 \
+  --model_name /data/jiangman/model/stable-diffusion-v1-4 \
+  --intervention zero \
+  --out_dir /data/jiangman/PEAK/ablation/zero/1138,861,864,608,478,756 \
+  --start_idx 0 \
+  --end_idx 307 \
+  --batch_size 8 \
+  --num_inference_steps 20 \
+  --guidance_scale 7.5 \
+  --dtype float16 \
+  --skip_baseline
+"""
 
 def sanitize_prompt(prompt, max_len=100):
     return re.sub(r"[^\w\s]", "", str(prompt)).replace(" ", "_")[:max_len]
@@ -332,13 +348,21 @@ def save_combined_by_csv(baseline_images, zero_images, rows, out_dir, use_csv_su
 
 
 class SAEAllTimestepFeatureInterventionHook:
-    def __init__(self, feature_idxs, sae, intervention="zero", preserve_error=True):
+    def __init__(
+        self,
+        feature_idxs,
+        sae,
+        intervention="zero",
+        preserve_error=True,
+        invert_scale=1.0,
+    ):
         self.feature_idxs = [int(x) for x in feature_idxs]
         self.sae = sae
         if intervention not in {"zero", "invert"}:
             raise ValueError(f"Unknown intervention={intervention}; expected zero or invert.")
         self.intervention = intervention
         self.preserve_error = preserve_error
+        self.invert_scale = float(invert_scale)
         self.timestep_idx = 0
         self.applied = []
 
@@ -381,7 +405,9 @@ class SAEAllTimestepFeatureInterventionHook:
             if self.intervention == "zero":
                 latents[:, :, valid_feature_idxs] = 0
             else:
-                latents[:, :, valid_feature_idxs] = -latents[:, :, valid_feature_idxs]
+                latents[:, :, valid_feature_idxs] = (
+                    -self.invert_scale * latents[:, :, valid_feature_idxs]
+                )
         else:
             active_count = 0
             active_sum = 0.0
@@ -400,6 +426,7 @@ class SAEAllTimestepFeatureInterventionHook:
             "timestep_idx": int(self.timestep_idx),
             "feature_idxs": valid_feature_idxs,
             "intervention": self.intervention,
+            "invert_scale": self.invert_scale,
             "active_count": active_count,
             "active_sum": active_sum,
             "active_max": active_max,

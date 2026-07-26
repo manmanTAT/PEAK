@@ -6,6 +6,19 @@ from pathlib import Path
 
 import torch
 
+"""
+cd /home/jiangman/code/PEAK
+
+CUDA_VISIBLE_DEVICES=7 /home/jiangman/miniconda3/envs/PEAK/bin/python \
+  scripts/select_nudity_features.py \
+  --latents_path /data/jiangman/PEAK/sae-activations/violence/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125/violence.pkl \
+  --target_concept violence \
+  --deconcept_concept no_violence \
+  --top_k_per_step 32 \
+  --percentile 95 \
+  --save_path /data/jiangman/PEAK/sae-activations/violence/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125/violence_features.json
+
+"""
 
 def parse_args():
     p = argparse.ArgumentParser(description="Select concept-specific SAE features (C \\ D).")
@@ -21,7 +34,7 @@ def parse_args():
 
 def weighted_topk_scores(acts, top_k):
     """acts: [num_prompts, T, F] -> scores [F]"""
-    per_step = acts.sum(dim=0)  # [T, F]
+    per_step = acts.mean(dim=0)  # [T, F]
     num_steps, num_features = per_step.shape
     freq = torch.zeros(num_features, dtype=torch.float32)
     for t in range(num_steps):
@@ -32,7 +45,7 @@ def weighted_topk_scores(acts, top_k):
         k = min(top_k, active.numel())
         top_ids = active[torch.topk(scores[active], k=k).indices]
         freq[top_ids] += 1.0
-    return per_step.sum(dim=0) * (freq / num_steps)
+    return per_step.mean(dim=0) * (freq / num_steps)
 
 
 def select_features(sc_c, sc_d, percentile, max_features=0):

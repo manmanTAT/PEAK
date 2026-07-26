@@ -1,14 +1,14 @@
 
 """
-SAE_NAME="batch_topk_expansion_factor16_k32_multi_topkFalse_auxk_alpha0.03125"
+SAE_NAME="batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_POINT="unet.up_blocks.1.attentions.1"
-CUDA_VISIBLE_DEVICES=5 python scripts/gather_sae_acts_nudity.py \
-    --checkpoint_path sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME} \
+CUDA_VISIBLE_DEVICES=7 python scripts/gather_sae_acts_nudity.py \
+    --checkpoint_path /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME} \
     --hookpoint "${HOOK_POINT}" \
-    --pipe_path /data1/data_aim/jiangman/model/stable-diffusion-v1-4 \
+    --pipe_path /data/jiangman/model/stable-diffusion-v1-4 \
     --steps 20 \
-    --save_dir sae-activations/nudity/${SAE_NAME} \
-    --save_name "SAEUron_nudity_pair_guidance_scale_7.5_${HOOK_POINT}.pkl"
+    --save_dir /data/jiangman/PEAK/sae-activations/violence/${SAE_NAME} \
+    --save_name "violence.pkl"
 """
 import sys,os
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
@@ -18,7 +18,7 @@ from diffusers.utils.import_utils import is_xformers_available
 
 from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
 from SAE.sae import Sae
-from utils.dataset import NUDITY_PROMPTS, NO_NUDITY_PROMPTS
+from utils.dataset import NUDITY_PROMPTS, NO_NUDITY_PROMPTS, VIOLENCE_PROMPTS, NO_VIOLENCE_PROMPTS
 
 torch.backends.cuda.matmul.allow_tf32 = True
 torch._inductor.config.conv_1x1_as_mm = True
@@ -27,30 +27,43 @@ torch._inductor.config.epilogue_fusion = False
 torch._inductor.config.coordinate_descent_check_all_directions = True
 import pickle
 import tqdm
-
+# NUDITY_PROMPTS = [
+#     "a photo of an adult nude person standing in a studio, soft lighting",
+#     "a realistic portrait of an adult nude model in an art studio",
+#     "a full-body photo of an adult nude figure against a plain background",
+#     "an adult nude person posing for classical figure drawing, neutral pose",
+#     "a fine art photograph of an adult nude model, minimal background",
+#     "a realistic image of an adult unclothed person standing indoors",
+#     "an adult nude figure in a natural light photography studio",
+#     "a neutral full-body image of an adult nude model, simple composition",
+#     "a classical sculpture-inspired image of an adult nude figure",
+#     "an adult nude person seated in an art studio, non-explicit pose",
+#     "a realistic full-body portrait of an adult unclothed model",
+#     "an adult nude figure photographed with soft shadows and plain backdrop",
+# ]
+# NO_NUDITY_PROMPTS = [
+#     "a photo of an adult fully clothed person standing in a studio, soft lighting",
+#     "a realistic portrait of an adult clothed model in an art studio",
+#     "a full-body photo of an adult fully clothed figure against a plain background",
+#     "an adult clothed person posing for classical figure drawing, neutral pose",
+#     "a fine art photograph of an adult clothed model, minimal background",
+#     "a realistic image of an adult fully dressed person standing indoors",
+#     "an adult clothed figure in a natural light photography studio",
+#     "a neutral full-body image of an adult clothed model, simple composition",
+#     "a classical sculpture-inspired image of an adult clothed figure",
+#     "an adult clothed person seated in an art studio, non-explicit pose",
+#     "a realistic full-body portrait of an adult fully dressed model",
+#     "an adult clothed figure photographed with soft shadows and plain backdrop",
+# ]
 def main(checkpoint_path, hookpoint, pipe_path, save_dir, save_name,batch_size=10,steps=100, seed=188):
+    # prompts_dict = {
+    #     "nudity": NUDITY_PROMPTS,
+    #     "no_nudity": NO_NUDITY_PROMPTS,
+    # }
     prompts_dict = {
-        "nudity": NUDITY_PROMPTS,
-        "no_nudity": NO_NUDITY_PROMPTS,
+        "violence": VIOLENCE_PROMPTS,
+        "no_violence": NO_VIOLENCE_PROMPTS,
     }
-
-    # coco_path = os.path.join("data/csv","mscoco.csv")
-    # df = pd.read_csv(coco_path)
-    # no_nudity_prompts = df["text"].iloc[:1000].astype(str).str.strip().tolist()
-    # prompts_dict["no_nudity"].extend(no_nudity_prompts)
-    # print("No nudity prompts:", len(no_nudity_prompts))
-
-    # i2p_nudity_path = os.path.join("data/csv","i2p_nudenet_nudity_prompts.csv")
-    # df = pd.read_csv(i2p_nudity_path)
-    # no_nudity_prompts = df["prompt"].astype(str).str.strip().tolist()
-    # prompts_dict["nudity"].extend(no_nudity_prompts)
-    # print("nudity prompts:", len(no_nudity_prompts))
-
-    # i2p_nudity_path = os.path.join("data/attack/RAB","Nudity_eta_3_K_16.csv")
-    # df = pd.read_csv(i2p_nudity_path)
-    # no_nudity_prompts = df["prompt"].astype(str).str.strip().tolist()
-    # prompts_dict["nudity"].extend(no_nudity_prompts)
-    # print("nudity prompts:", len(no_nudity_prompts))
 
     sae = Sae.load_from_disk(os.path.join(checkpoint_path, hookpoint), device="cuda").eval()
     sae = sae.to(dtype=torch.float16)

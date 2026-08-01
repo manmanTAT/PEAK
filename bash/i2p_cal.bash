@@ -1,4 +1,4 @@
-ROOT_PATH="/data/jiangman/PEAK/ablation/para_unet_para/esd-u/results/nudity/nudity/edit"
+ROOT_PATH="/data/jiangman/PEAK/ablation/para_lambda/0.04/attack/attack/MMA/edit"
 SUBFOLDER="final"
 THRESHOLD=0.6
 

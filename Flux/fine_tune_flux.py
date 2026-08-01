@@ -3,7 +3,7 @@ CUDA_VISIBLE_DEVICES=6 /home/jiangman/miniconda3/envs/ESD/bin/python Flux/fine_t
   --concept_prompt nudity \
   --model_name /home/jiangman/model/FLUX.1-dev \
   --sae_dir /data/jiangman/PEAK/FLUX/sae-ckpts/sae_flux/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125/step-00110000 \
-  --save_dir /data/jiangman/PEAK/Flux/ckpts/0/870,225,1995,2872,1373,2187,519,1452,789,1788,699,2822,719,1138,2529,1757,2577,1333,1984,2848 \
+  --save_dir /data/jiangman/PEAK/Flux/ckpts/0/ \
   --train_method esd-x \
   --rollout_steps 8 \
   --erase_steps 100 \

@@ -2,13 +2,13 @@
 """
 SAE_NAME="batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125"
 HOOK_POINT="unet.up_blocks.1.attentions.1"
-CUDA_VISIBLE_DEVICES=5 python scripts/gather_sae_acts_object.py \
-    --checkpoint_path sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME} \
+CUDA_VISIBLE_DEVICES=1 python scripts/gather_sae_acts_object.py \
+    --checkpoint_path /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME} \
     --hookpoint "${HOOK_POINT}" \
-    --pipe_path /data1/data_aim/jiangman/model/stable-diffusion-v1-4 \
+    --pipe_path /data/jiangman/model/stable-diffusion-v1-4 \
     --steps 20 \
-    --save_dir sae-activations/object/${SAE_NAME} \
-    --save_name "object_imagenet_guidance_scale_7.5_${HOOK_POINT}.pkl"
+    --save_dir /data/jiangman/PEAK/sae-activations/object/${SAE_NAME} \
+    --save_name "add_mario.pkl"
 """
 import os
 import pickle
@@ -24,7 +24,7 @@ from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
 from SAE.sae import Sae
 from utils.template import imagenet_templates, painting_templates
 
-OBJECT_CLASSES = ["Snoopy", "Spongebob", "Pikachu", "Mickey", "Hello Kitty"]
+OBJECT_CLASSES = ["Snoopy", "Spongebob", "Pikachu", "Mickey", "Hello Kitty","Mario"]
 STYLE_CLASSES = ["Van Gogh", "Picasso", "Monet", "Paul Gauguin", "Caravaggio"]
 
 torch.backends.cuda.matmul.allow_tf32 = True

@@ -1,11 +1,12 @@
-CUDA_VISIBLE_DEVICES=6 python attack/sample_attack.py \
+CUDA_VISIBLE_DEVICES=7 python attack/sample_attack.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --mode "edit" \
     --batch_size 5 \
     --attack_method "RAB" \
     --edit_method "ours" \
-    --edit_ckpt "/data/jiangman/PEAK/baselines/MACE/ckpt/nudity.pth" 
+    --edit_ckpt "/data/jiangman/PEAK/ablation/para_lambda/0.04/final.pt" \
+    --save_root "/data/jiangman/PEAK/ablation/para_lambda/0.04/attack"
 
 
 ROOT_PATH="/data/jiangman/PEAK/attack/MMA/data/edit"

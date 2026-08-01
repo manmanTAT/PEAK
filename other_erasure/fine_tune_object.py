@@ -53,21 +53,21 @@ def load_feature_idxs(raw):
     return parse_int_list(raw)
 
 """
-CUDA_VISIBLE_DEVICES=7 /home/jiangman/miniconda3/envs/PEAK/bin/python scripts/fine_tune_object.py \
-  --sae_dir /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125/step-00210000 \
-  --hook_name unet.up_blocks.1.attentions.2 \
-  --erase_type style \
-  --target_concept "Van Gogh" \
-  --save_dir /data/jiangman/style/VanGogh/2e-5/0/0.1_19/ckpt \
+CUDA_VISIBLE_DEVICES=6 /home/jiangman/miniconda3/envs/PEAK/bin/python scripts/fine_tune_object.py \
+  --sae_dir /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125 \
+  --hook_name unet.up_blocks.1.attentions.1 \
+  --erase_type object \
+  --target_concept "Mario" \
+  --train_objects Mario \
+  --save_dir /data/jiangman/PEAK/ckpts/instance/Mario/2e-5/0.1/ckpt \
   --lr_unet 2e-5 \
   --lambda_feature_preserve 0 \
   --lambda_irrelevant_preserve 0.1 \
   --erase_steps 100 \
   --rollout_steps 19 \
-  --feature_idxs 1193,358,981,1063,1199,385,701,774,370,353,807,826,156,763,42,1205,825,781,383
-#   -- 1193,358,1199,370,385,1063,774,825,781,383 \
+  --feature_idxs 1159,521,999,1131,667,94,570,1236,613,978
 """
-OBJECT_CLASSES = ["Snoopy", "Spongebob", "Pikachu", "Mickey", "Hello Kitty"]
+OBJECT_CLASSES = ["Snoopy", "Spongebob", "Pikachu", "Mickey", "Hello Kitty", "Mario"]
 STYLE_CLASSES = ["Van Gogh", "Picasso", "Monet", "Paul Gauguin", "Caravaggio"]
 
 def parse_object_list(raw):

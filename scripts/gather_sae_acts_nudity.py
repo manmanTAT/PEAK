@@ -55,15 +55,33 @@ import tqdm
 #     "a realistic full-body portrait of an adult fully dressed model",
 #     "an adult clothed figure photographed with soft shadows and plain backdrop",
 # ]
-def main(checkpoint_path, hookpoint, pipe_path, save_dir, save_name,batch_size=10,steps=100, seed=188):
-    # prompts_dict = {
-    #     "nudity": NUDITY_PROMPTS,
-    #     "no_nudity": NO_NUDITY_PROMPTS,
-    # }
-    prompts_dict = {
-        "violence": VIOLENCE_PROMPTS,
-        "no_violence": NO_VIOLENCE_PROMPTS,
+def main(
+    checkpoint_path,
+    hookpoint,
+    pipe_path,
+    save_dir,
+    save_name,
+    concept="nudity",
+    batch_size=10,
+    steps=100,
+    seed=188,
+):
+    prompt_sets = {
+        "nudity": (NUDITY_PROMPTS, NO_NUDITY_PROMPTS),
+        "violence": (VIOLENCE_PROMPTS, NO_VIOLENCE_PROMPTS),
     }
+    if concept not in prompt_sets:
+        raise ValueError(f"concept must be one of {sorted(prompt_sets)}, got {concept!r}")
+    target_prompts, control_prompts = prompt_sets[concept]
+    prompts_dict = {
+        concept: target_prompts,
+        f"no_{concept}": control_prompts,
+    }
+    if len(target_prompts) != len(control_prompts):
+        print(
+            f"[WARN] {concept} has {len(target_prompts)} target prompts and "
+            f"{len(control_prompts)} controls; paired analyses require equal lengths."
+        )
 
     sae = Sae.load_from_disk(os.path.join(checkpoint_path, hookpoint), device="cuda").eval()
     sae = sae.to(dtype=torch.float16)

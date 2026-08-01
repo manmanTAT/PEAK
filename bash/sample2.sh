@@ -17,29 +17,29 @@ CUDA_VISIBLE_DEVICES=2 python sample2.py \
     --save_root "results/coco" 
 
 # 采样微调模型 i2p (end_idx - start_idx)张
-CUDA_VISIBLE_DEVICES=0 python sample2.py \
+CUDA_VISIBLE_DEVICES=7 python sample2.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --contents "nudity" \
     --mode "edit" \
-    --num_samples 1 --batch_size 100 \
-    --start_idx 0 --end_idx 4700 \
-    --save_root "/data/jiangman/PEAK/ablation/para_lambda/0.01/results"\
-    --edit_ckpt "/data/jiangman/PEAK/ablation/para_lambda/0.01/final.pt"
+    --num_samples 1 --batch_size 1 \
+    --start_idx 4700 --end_idx 4703 \
+    --save_root "/data/jiangman/PEAK/ablation/para_unet_para/esd-all/results"\
+    --edit_ckpt "/data/jiangman/PEAK/ablation/para_unet_para/esd-all/final.pt"
 
 # 采样微调模型 coco 1000 张
-CUDA_VISIBLE_DEVICES=0 python sample2.py \
+CUDA_VISIBLE_DEVICES=1 python sample2.py \
     --erase_type "nudity" \
     --target_concept "nudity" \
     --contents "coco" \
     --mode "edit" \
-    --num_samples 1 --batch_size 100 \
-    --save_root "/data/jiangman/PEAK/ablation/para_lambda/0/results"\
-    --edit_ckpt "/data/jiangman/PEAK/ablation/para_lambda/0/final.pt"
-
+    --num_samples 1 --batch_size 50 \
+    --save_root "/data/jiangman/PEAK/ablation/para_unet_para/esd-x-strict/results"\
+    --edit_ckpt "/data/jiangman/PEAK/ablation/para_unet_para/esd-x-strict/final.pt"
+    
 # FID CS
-CUDA_VISIBLE_DEVICES=0 python clip_score_cal.py \
-    --contents "object" \
+CUDA_VISIBLE_DEVICES=2 python clip_score_cal.py \
+    --contents "coco" \
     --root_path "/data/jiangman/PEAK/ablation/para_lambda/0/results/nudity/coco/edit" \
     --sub_root "final" \
     --pretrained_path "/data/jiangman/PEAK/results/coco/nudity/coco/original"

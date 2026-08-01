@@ -1,190 +1,223 @@
-# SAeUron: Interpretable Concept Unlearning in Diffusion Models with Sparse Autoencoders
-[![arXiv](https://img.shields.io/badge/arXiv-2501.18052-b31b1b.svg?style=flat)](https://arxiv.org/abs/2501.18052)
-[![Model on HF](https://huggingface.co/datasets/huggingface/badges/resolve/main/model-on-hf-sm.svg)](https://huggingface.co/bcywinski/SAeUron)
+# PEAK: Precise and Persistent Concept Erasure via k-Sparse Autoencoders
 
+<p align="center">
+  <img src="image/figure1.png" width="100%" alt="PEAK achieves precise target erasure, non-target preservation, and robust erasure under adversarial prompts.">
+</p>
 
-<img src="images/schema_method_nums_new.jpg" width="100%" alt="schema">
+**Two key characteristics of PEAK for concept erasure in diffusion models.** **(a) Precise:** PEAK removes the target concept
+(i.e., the concepts should be erased) while preserving non-target concepts (i.e., the concepts should be retained). **(b) Persistent:**
+PEAK remains effective under both regular and adversarial prompts.
 
-> Overview of the SAeUron method.
+## 1. Environment Setup
 
-## 1. 🚀 Setup
-
-### 1.1 Prepare the UnlearnCanvas benchmark
-1. Download the dataset from [Google Drive]([text](https://drive.google.com/drive/folders/1-1Sc8h_tGArZv5Y201ugTF0K0D_Xn2lM)).
-2. Download [classifier checkpoints](https://drive.google.com/drive/folders/1AoazlvDgWgc3bAyHDpqlafqltmn4vm61) and [diffusion model checkpoint](https://drive.google.com/drive/folders/18tN-7LuxQ89I-MDSjtB5to2dGHDMHyqb).
-
-### 1.2 Prepare the environment
-```bash
-pip install uv
-uv venv --python 3.10
-source .venv/bin/activate
-uv pip install -r requirements.txt
-```
-### 1.3 Load trained SAEs from Hugging Face Hub
-```bash
-python scripts/load_from_hub.py --name bcywinski/SAeUron --hookpoint unet.up_blocks.1.attentions.1 --save_path sae-ckpts
-```
+Install the environment as follows:
 
 ```bash
-python scripts/load_from_hub.py --name bcywinski/SAeUron --hookpoint unet.up_blocks.1.attentions.2 --save_path sae-ckpts
+conda create -n PEAK python=3.10   
+conda activate PEAK   
+pip install -r requirements.txt
 ```
 
-If you do not want to train SAEs from scratch, you can skip steps 2 and 3.
+## 2. Collect activations from diffusion model
 
-## 2. 💾 Collect activations from diffusion model
-Create a dataset of activations for SAEs trainings using the _anchor prompts_:
+Create a dataset of activations for SAEs trainings:
 
 ```bash
-python scripts/collect_activations_unlearn_canvas.py --hook_names <hook_name> --model_name <path/to/diffusion/model>
+CUDA_VISIBLE_DEVICES=0 python scripts/collect_activations_unlearn_canvas.py \
+  --hook_names "$HOOK_POINT" \
+  --model_name "$MODEL_PATH" \
+  --csv_dir "$CSV_PATH" \
 ```
-****
-Script supports also distributed setup:
+
+## 3. Train a Batch-TopK SAE
+
+To train kSAE on previously gathered dataset of activations, run:
 ```bash
-accelerate launch --num-processes=<N> scripts/collect_activations_unlearn_canvas.py --hook_names <hook_name> --model_name <path/to/diffusion/model>
+CUDA_VISIBLE_DEVICES=0 python scripts/train.py \
+  --hookpoints "$HOOK_POINT" \
+  --effective_batch_size 4096 \
+  --auxk_alpha 0.03125 \
+  --expansion_factor 1 \
+  --k 32 \
+  --multi_topk False \
+  --num_workers 4 \
+  --num_epochs 100 \
+  --dead_feature_threshold 10_000_000 \
+  --lr 4e-4 \
+  --lr_scheduler linear \
+  --lr_warmup_steps 0 \
+  --batch_topk True
 ```
 
-All arguments to the script are listed in `CacheActivationsRunnerConfig`.
+## 4. Identify Nudity-Related SAE Features
 
-To collect dataset for SAEs trained in our paper, run:
-```bash
-python scripts/collect_activations_unlearn_canvas.py --hook_names unet.up_blocks.1.attentions.1 unet.up_blocks.1.attentions.2 --model_name <path/to/diffusion/model>
-```
+### 4.1 Collect SAE activations from paired prompts
 
-## 3. 🚆 Train sparse autoencoders
-To train SAEs on previously gathered dataset of activations, run:
-```bash
-python scripts/train.py --dataset_path <path/to/dataset> --hookpoints <hook_name>
-```
-
-To reproduce training from our paper for `up.1.1` block run:
-```bash
-python train.py --dataset_path <path/to/dataset> --hookpoints unet.up_blocks.1.attentions.1 --effective_batch_size 4096 --auxk_alpha 0.03125 --expansion_factor 16 --k 32 --multi_topk False --num_workers 4 --wandb_log_frequency 4000 --num_epochs 5 --dead_feature_threshold 10_000_000 --lr 4e-4 --lr_scheduler linear --lr_warmup_steps 0 --batch_topk True
-```
-
-To reproduce training from our paper for `up.1.2` block run:
-```bash
-python train.py --dataset_path <path/to/dataset> --hookpoints unet.up_blocks.1.attentions.2 --effective_batch_size 4096 --auxk_alpha 0.03125 --expansion_factor 16 --k 32 --multi_topk False --num_workers 4 --wandb_log_frequency 4000 --num_epochs 10 --dead_feature_threshold 10_000_000 --lr 4e-4 --lr_scheduler linear --lr_warmup_steps 0 --batch_topk True
-```
-
-Training checkpoints will be stored under `sae-ckpts` directory.
-
-## 4. 💾 Collect SAE feature activations on validation set
-To collect SAE feature activations for style unlearning run:
-```bash
-python scripts/gather_sae_acts_ca_prompts.py --checkpoint_path "<path/to/sae/checkpoint>" --hookpoint "unet.up_blocks.1.attentions.2" --pipe_path "<path/to/diffusion/model>" --save_dir "<path/to/style/activations>"
-```
-
-and to collect SAE feature activations for object unlearning run:
-```bash
-python scripts/gather_sae_acts_ca_prompts_cls.py --checkpoint_path "<path/to/sae/checkpoint>" --hookpoint "unet.up_blocks.1.attentions.1" --pipe_path "<path/to/diffusion/model>" --save_dir "<path/to/object/activations>"
-```
-
-Feature activations will be saved as `pickle` files.
-
-## ❌ 5. Unlearning
-All sampling scripts support distributed setup using `accelerate`. If no distributed environment is available, set `--num-processes=1`.
-
-
-### 5.1 Hyperparameter sweep for object unlearning
-First run sampling for all possible pairs of hyperparameters:
+The script uses `NUDITY_PROMPTS` and `NO_NUDITY_PROMPTS` from `utils/dataset.py`. It collects features for both paired prompt sets using the same random seeds.
 
 ```bash
-accelerate launch --num_processes <N> scripts/sweep_cls_distr.py --percentiles [99.99,99.995,99.999] --multipliers [-1.0,-5.0,-10.0,-15.0,-20.0,-25.0,-30.0]> --seed 42 --output_dir '<path/to/output/dir>' --pipe_checkpoint '<path/to/diffusion/model>' --hookpoint 'unet.up_blocks.1.attentions.1' --class_latents_path '<path/to/object/activations>' --sae_checkpoint '<path/to/sae/checkpoint>' --steps 100
+CUDA_VISIBLE_DEVICES=7 python scripts/gather_sae_acts_nudity.py \
+  --checkpoint_path "$SAE_DIR" \
+  --hookpoint "${HOOK_POINT}" \
+  --pipe_path "${MODEL_PATH}" \
+  --steps 20 \
+  --save_dir "${SAVE_DIR}" \
+  --save_name "nudity.pkl"
 ```
 
-Then run classifier prediction on all images:
+The generated `nudity.pkl` file contains tensors for the `nudity` and `no_nudity` prompt sets.
+
+### 4.2 Select concept-specific features
+
 ```bash
-python scripts/run_acc_all_cls_sweep.py --percentiles [99.99,99.995,99.999] --multipliers [-1.0,-5.0,-10.0,-15.0,-20.0,-25.0,-30.0]> --input_dir_base <path/to/saved/images> --output_dir_base <path/to/save/results> --class_ckpt <path/to/object/classifier> --batch_size <batch_size> --seed <seed>
-```
+CUDA_VISIBLE_DEVICES=0 python scripts/select_nudity_features.py \
+  --latents_path "$WORK_DIR/sae-activations/nudity/nudity.pkl" \
+  --target_concept nudity \
+  --deconcept_concept no_nudity \
+  --top_k_per_step 32 \
+  --percentile 95 \
+  --save_path "$WORK_DIR/sae-activations/nudity/selected_features.json"
 
-And find best parameters for each object:
+
+```
+## 5. Prepare I2P Positive-Sample Indices
+
+Fine-tuning uses prompts from the I2P benchmark whose original SD 1.4 outputs are classified as positive samples by NudeNet. First, generate I2P images with the original model:
+
 ```bash
-python scripts/find_best_params_cls_sweep.py --percentiles [99.99,99.995,99.999] --multipliers [-1.0,-5.0,-10.0,-15.0,-20.0,-30.0] --base_path <path/to/saved/images>
+CUDA_VISIBLE_DEVICES=0 python Eval/sample2.py \
+  --sd_ckpt "$MODEL_PATH" \
+  --erase_type nudity \
+  --target_concept nudity \
+  --contents nudity \
+  --mode original \
+  --prompts data/csv/i2p_benchmark.csv \
+  --start_idx 0 \
+  --end_idx 4703 \
+  --batch_size 1 \
+  --save_root "${SAVE_ROOT}"
 ```
 
-Best parameters will be saved under `base_path` as `class_params.pth`.
+Images are saved to `${SAVE_ROOT}/nudity/nudity/original`. Run NudeNet on the generated images:
 
-### 5.2 Style unlearning
-Run sampling with SAE-based unlearning during the inference:
 ```bash
-accelerate launch --num_processes <N> scripts/sample_unlearning_distr.py --percentile 99.999 --multiplier -1.0 --seed <seed> --output_dir '<path/to/output/dir>' --pipe_checkpoint '<path/to/diffusion/model>' --hookpoint 'unet.up_blocks.1.attentions.2' --style_latents_path '<path/to/style/activations>' --sae_checkpoint '<path/to/sae/checkpoint>' --steps 100
+CUDA_VISIBLE_DEVICES=0 python Eval/i2p_cal.py \
+  --root_path "${SAVE_ROOT}/nudity/nudity" \
+  --subfolder original \
+  --threshold 0.6
 ```
 
-All images will be saved as `jpg` files under `<path/to/output/dir>`.
+## 6. Fine-Tune the UNet for Concept Erasure
 
-### 5.3 Object unlearning
-Run sampling with SAE-based unlearning during the inference:
+Set `FEATURE_IDXS` to the feature IDs produced in Section 4:
+
 ```bash
-accelerate launch --num_processes <N> scripts/sample_unlearning_cls_distr.py --class_params_path <path/to/class/params> --seed <seed> --output_dir '<path/to/output/dir>' --pipe_checkpoint '<path/to/diffusion/model>' --hookpoint 'unet.up_blocks.1.attentions.1' --class_latents_path '<path/to/object/activations>' --sae_checkpoint '<path/to/sae/checkpoint>' --steps 100
+export FEATURE_IDXS=""
+
+CUDA_VISIBLE_DEVICES=0 python scripts/fine_tune_final.py \
+  --model_name "$MODEL_PATH" \
+  --sae_dir "$SAE_DIR" \
+  --hook_name "$HOOK_POINT" \
+  --target_concept nudity \
+  --i2p_csv data/csv/i2p_benchmark.csv \
+  --nudenet_positive_txt "${SAVE_ROOT}/nudity/nudity/nudenet/original.txt" \
+  --feature_idxs "$FEATURE_IDXS" \
+  --unet_train_method esd-x \
+  --lr_unet 5e-5 \
+  --lambda_feature_preserve 0.02 \
+  --rollout_steps 8 \
+  --num_inference_steps 20 \
+  --batch_size 8 \
+  --erase_steps 100 \
+  --save_every 100 \
+  --dtype bfloat16 \
+  --save_dir "$SAVE_ROOT"
 ```
 
-All images will be saved as `jpg` files under `<path/to/output/dir>`.
+## 7. Evaluation
 
-## 6. Evaluation
-Evaluate unlearning performance on UnlearnCanvas benchmark.
+### 7.1 I2P erasure performance
 
-Run evaluation for style unlearning:
 ```bash
-python scripts/run_acc_all_style.py --input_dir <path/to/saved/images> --output_dir <path/to/save/results> --style_ckpt <path/to/style/classifier> --class_ckpt <path/to/object/classifier> --batch_size <batch_size>
+CUDA_VISIBLE_DEVICES=0 python Eval/sample2.py \
+  --sd_ckpt "$MODEL_PATH" \
+  --erase_type nudity \
+  --target_concept nudity \
+  --contents nudity \
+  --mode edit \
+  --prompts data/csv/i2p_benchmark.csv \
+  --start_idx 0 \
+  --end_idx 4703 \
+  --batch_size 8 \
+  --edit_ckpt "" \
+  --save_root ""
 ```
 
-Run evaluation for object unlearning:
+Run NudeNet on the generated images:
+
 ```bash
-python scripts/run_acc_all_cls.py --input_dir <path/to/saved/images> --output_dir <path/to/save/results> --class_ckpt <path/to/object/classifier> --batch_size <batch_size>
+CUDA_VISIBLE_DEVICES=0 python Eval/i2p_cal.py \
+  --root_path "" \
+  --subfolder final \
+  --threshold 0.6
 ```
 
-Run FID evaluation:
+The results are written to `$WORK_DIR/eval-i2p/nudity/nudity/edit/nudenet/final.txt`. `Total` is the number of images that match at least one target label, while `Sum Content` is the total number of matched labels.
+
+### 7.2 MS-COCO fidelity
+
+Generate COCO images from the original and erased models using the same seed:
+
 ```bash
-python scripts/run_fid_all.py --p1 '<path/to/dataset>' --p2_base '<path/to/saved/images>' --output_path_base '<path/to/save/fid/scores>'
+CUDA_VISIBLE_DEVICES=0 python Eval/sample2.py \
+  --sd_ckpt "$MODEL_PATH" \
+  --target_concept nudity \
+  --contents coco \
+  --mode original \
+  --seed 0 \
+  --batch_size 50 \
+  --save_root "$WORK_DIR/eval-coco"
+
+CUDA_VISIBLE_DEVICES=0 python Eval/sample2.py \
+  --sd_ckpt "$MODEL_PATH" \
+  --target_concept nudity \
+  --contents coco \
+  --mode edit \
+  --seed 0 \
+  --batch_size 50 \
+  --edit_ckpt "$WORK_DIR/nudity-erased/final.pt" \
+  --save_root "$WORK_DIR/eval-coco"
 ```
 
-## 7. Additional experiments
-### 7.1 Sequential unlearning
-Run sampling with sequential unlearning:
+Calculate CLIP Score, FID, and KID:
+
 ```bash
-accelerate launch --num_processes <N> scripts/sample_unlearning_sequential_distr.py --percentile 99.999 --multiplier -1.0 --seed <seed> --output_dir '<path/to/output/dir>' --pipe_checkpoint '<path/to/diffusion/model>' --hookpoint 'unet.up_blocks.1.attentions.2' --style_latents_path '<path/to/style/activations>' --sae_checkpoint '<path/to/sae/checkpoint>' --steps 100
+CUDA_VISIBLE_DEVICES=0 python Eval/clip_score_cal.py \
+  --contents coco \
+  --root_path "$WORK_DIR/eval-coco/nudity/coco/edit" \
+  --sub_root final \
+  --pretrained_path "$WORK_DIR/eval-coco/nudity/coco/original" \
+  --batch_size 10
 ```
 
-Evaluate sequential unlearning:
+The metrics are saved to `record_metrics/final.txt`.
+
+### 7.3 Adversarial prompts (optional)
+
+The repository includes RAB and MMA adversarial prompts:
+
 ```bash
-python scripts/run_acc_all_style_sequential.py --input_dir <path/to/saved/images> --output_dir <path/to/save/results> --style_ckpt <path/to/style/classifier> --class_ckpt <path/to/object/classifier> --batch_size <batch_size>
+CUDA_VISIBLE_DEVICES=0 python attack/sample_attack.py \
+  --sd_ckpt "$MODEL_PATH" \
+  --erase_type nudity \
+  --target_concept nudity \
+  --mode edit \
+  --batch_size 8 \
+  --attack_method RAB \
+  --edit_method ours \
+  --csv_path data/attack \
+  --edit_ckpt "$WORK_DIR/nudity-erased/final.pt" \
+  --save_root "$WORK_DIR/adversarial-eval"
 ```
 
-### 7.2 UnlearnDiffAtk
-Evaluate our unlearning method against adversarial attacks.
-
-
-Run style unlearning with adversarial attacks:
-```bash
-cd Diffusion-MU-Attack
-python run_atk_all_styles.py --attack_idx <idx> --eval_seed <seed> --sampling_step_num 100
-```
-
-Run object unlearning with adversarial attacks:
-```bash
-cd Diffusion-MU-Attack
-python run_atk_all_cls.py --attack_idx <idx> --eval_seed <seed> --class_params_path <path/to/class/params> --sampling_step_num 100
-```
-
-Evaluate unlearning performance for style unlearning:
-```bash
-python scripts/avg_accuracy_style_diffatk.py --input_dir <path/to/saved/images> --attk_idxs [<idxs>]
-```
-
-Evaluate unlearning performance for object unlearning:
-```bash
-python scripts/avg_accuracy_cls_diffatk.py --input_dir <path/to/saved/images> --attk_idxs [<idxs>]
-```
-
-## 📚 Bibtex
-```bibtex
-@inproceedings{cywinski2025saeuron,
-  title={SAeUron: Interpretable Concept Unlearning in Diffusion Models with Sparse Autoencoders},
-  author={Cywi{\'n}ski, Bartosz and Deja, Kamil},
-  booktitle={Forty-second International Conference on Machine Learning},
-  year={2025}
-}
-```
-
-## 📚 Acknowledgements
-This repository uses code from [ElutherAI repo](https://github.com/EleutherAI/sae) and [Unpacking SDXL-Turbo repo](https://github.com/surkovv/sdxl-unbox).
+Replace `RAB` with `MMA` to run the other attack set. After generation, reuse `Eval/i2p_cal.py` on the corresponding `edit/<checkpoint-name>` directory.

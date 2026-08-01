@@ -62,19 +62,13 @@ def resolve_attack(csv_root, attack_method,save_root):
         tasks = []
         for csv_path in sorted(csv_files):
             K = extract_k_from_csv(csv_path)
-            if save_root is not None:
-                save_path = os.path.join(save_root, f"attack/RAB/K_{K}")
-            else:
-                save_path = f"/data/jiangman/PEAK/attack/RAB/data/k{K}"
+            save_path = os.path.join(save_root, f"attack/RAB/K_{K}")
             tasks.append((csv_path, save_path,start_idx, end_idx))
         return tasks
     elif attack_method == 'MMA':
         start_idx, end_idx = 0, 1000
         csv_path = os.path.join(csv_root, "MMA.csv")
-        if save_root is not None:
-            save_path = os.path.join(save_root, "attack/MMA")
-        else:
-            save_path = "/data/jiangman/PEAK/attack/MMA/data"
+        save_path = os.path.join(save_root, "attack/MMA")
         return [(csv_path, save_path,start_idx, end_idx)]
 
     else:
@@ -84,7 +78,7 @@ def resolve_attack(csv_root, attack_method,save_root):
 def main():
 
     parser = argparse.ArgumentParser()
-    parser.add_argument('--sd_ckpt', type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
+    parser.add_argument('--sd_ckpt', type=str, default="model_path")
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
     parser.add_argument('--guidance_scale', type=float, default=7.5)
@@ -97,7 +91,7 @@ def main():
     parser.add_argument('--edit_ckpt', type=str, required=False)
     parser.add_argument('--edit_method', type=str, default=None,help='Choose edit method: ESD etc.')
     parser.add_argument('--attack_method', type=str, default=None,help='Choose attack method: RAB etc.')
-    parser.add_argument('--save_root', type=str, default='/data/jiangman/PEAK')
+    parser.add_argument('--save_root', type=str, default='')
 
     args = parser.parse_args()
 

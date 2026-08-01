@@ -21,7 +21,7 @@ from utils.utils import seed_everything
 """
 cd /home/jiangman/code/PEAK
 
-CUDA_VISIBLE_DEVICES=5 \
+CUDA_VISIBLE_DEVICES=7 \
 /home/jiangman/miniconda3/envs/PEAK/bin/python \
   scripts/fine_tune_final.py \
   --model_name /data/jiangman/model/stable-diffusion-v1-4 \
@@ -33,10 +33,10 @@ CUDA_VISIBLE_DEVICES=5 \
   --feature_idxs 1138,608,417,478,861,756,864 \
   --unet_train_method esd-x \
   --lr_unet 5e-5 \
-  --lambda_feature_preserve 0.05 \
+  --lambda_feature_preserve 0.04 \
   --erase_steps 100 \
   --save_every 100 \
-  --save_dir /data/jiangman/PEAK/ablation/para_lambda/0.05
+  --save_dir /data/jiangman/PEAK/ablation/para_lambda/0.04
 """
 def clip_truncate_77(tokenizer, text: str) -> str:
     if text is None:

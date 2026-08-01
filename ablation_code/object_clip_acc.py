@@ -301,12 +301,18 @@ def calibrate_min_object_score(
     return thresholds_by_class, stats
 
 
-def threshold_cache_metadata(args, original_root, class_names, templates):
+def threshold_cache_metadata(
+    args,
+    original_root,
+    class_names,
+    templates,
+    calibration_target_concept,
+):
     return {
         "cache_version": THRESHOLD_CACHE_VERSION,
         "clip_model": args.clip_model,
         "concept_type": args.concept_type,
-        "target_concept": args.target_concept,
+        "target_concept": calibration_target_concept,
         "class_names": class_names,
         "template_count": len(templates),
         "original_root": str(original_root),
@@ -362,6 +368,15 @@ def parse_args():
     parser.add_argument("--concept_type",choices=["object", "style"])
     parser.add_argument("--root_path",type=str,required=True)
     parser.add_argument("--target_concept",type=str,default="")
+    parser.add_argument(
+        "--calibration_target_concept",
+        type=str,
+        default="",
+        help=(
+            "Optional experiment directory containing the original images used "
+            "for threshold calibration. Defaults to --target_concept."
+        ),
+    )
     parser.add_argument("--object_classes",type=str,default="Snoopy,Spongebob,Pikachu,Mickey,Hello Kitty")
     parser.add_argument("--style_classes",type=str,default="Van Gogh,Picasso,Monet,Paul Gauguin,Caravaggio")
     parser.add_argument("--batch_size", type=int, default=32)
@@ -373,6 +388,9 @@ def main():
     args = parse_args()
 
     target_concept = args.target_concept
+    calibration_target_concept = (
+        args.calibration_target_concept or target_concept
+    )
     if args.concept_type == "style":
         class_names = parse_csv(args.style_classes)
         templates = painting_templates
@@ -398,12 +416,16 @@ def main():
         Path(args.threshold_cache)
         if args.threshold_cache
         else original_root
-        / target_concept
+        / calibration_target_concept
         / "record_metrics"
         / f"{args.concept_type}_clip_thresholds.json"
     )
     cache_metadata = threshold_cache_metadata(
-        args, original_root, class_names, templates
+        args,
+        original_root,
+        class_names,
+        templates,
+        calibration_target_concept,
     )
     if threshold_cache.is_file():
         (
@@ -416,7 +438,7 @@ def main():
         learned_thresholds_by_class, calibration = calibrate_min_object_score(
             classifier=classifier,
             original_root=original_root,
-            target_concept=target_concept,
+            target_concept=calibration_target_concept,
             class_names=class_names,
             batch_size=args.batch_size,
         )
@@ -467,6 +489,7 @@ def main():
         "args": vars(args),
         "concept_type": args.concept_type,
         "target_concept": target_concept,
+        "calibration_target_concept": calibration_target_concept,
         "class_names": class_names,
         "unknown_label": UNKNOWN_LABEL,
         "template_count": len(templates),

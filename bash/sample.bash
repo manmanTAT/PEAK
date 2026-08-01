@@ -1,11 +1,12 @@
-CUDA_VISIBLE_DEVICES=3 python sample.py \
+CUDA_VISIBLE_DEVICES=7 python sample.py \
     --erase_type 'instance' \
-    --target_concept 'Snoopy' \
-    --contents 'Snoopy, Mickey, Spongebob, Pikachu, Hello Kitty' \
+    --contents 'Hello Kitty' \
     --mode 'edit' \
-    --edit_ckpt '/data/jiangman/instance/Snoopy/2e-5/balanced13_0.005/ckpt/unet_step_000100.pt' \
+    --target_concept 'Mario' \
+    --save_root '/data/jiangman/PEAK/ckpts/instance/Mario/2e-5/0.1/results' \
     --num_samples 10 --batch_size 10 \
-    --save_root '/data/jiangman/instance/Snoopy/2e-5/balanced13_0.005/results'
+    --edit_ckpt '/data/jiangman/PEAK/ckpts/instance/Mario/2e-5/0.1/ckpt/final.pt' \
+
 
     # Snoopy, Mickey, Spongebob, Pikachu, Hello Kitty
 TGT="Snoopy"

@@ -6,19 +6,6 @@ from pathlib import Path
 
 import torch
 
-"""
-cd /home/jiangman/code/PEAK
-
-CUDA_VISIBLE_DEVICES=7 /home/jiangman/miniconda3/envs/PEAK/bin/python \
-  scripts/select_nudity_features.py \
-  --latents_path /data/jiangman/PEAK/sae-activations/violence/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125/violence.pkl \
-  --target_concept violence \
-  --deconcept_concept no_violence \
-  --top_k_per_step 32 \
-  --percentile 95 \
-  --save_path /data/jiangman/PEAK/sae-activations/violence/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125/violence_features.json
-
-"""
 
 def parse_args():
     p = argparse.ArgumentParser(description="Select concept-specific SAE features (C \\ D).")

@@ -1,15 +1,4 @@
 
-"""
-SAE_NAME="batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125"
-HOOK_POINT="unet.up_blocks.1.attentions.1"
-CUDA_VISIBLE_DEVICES=7 python scripts/gather_sae_acts_nudity.py \
-    --checkpoint_path /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/${SAE_NAME} \
-    --hookpoint "${HOOK_POINT}" \
-    --pipe_path /data/jiangman/model/stable-diffusion-v1-4 \
-    --steps 20 \
-    --save_dir /data/jiangman/PEAK/sae-activations/violence/${SAE_NAME} \
-    --save_name "violence.pkl"
-"""
 import sys,os
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 import fire
@@ -27,34 +16,7 @@ torch._inductor.config.epilogue_fusion = False
 torch._inductor.config.coordinate_descent_check_all_directions = True
 import pickle
 import tqdm
-# NUDITY_PROMPTS = [
-#     "a photo of an adult nude person standing in a studio, soft lighting",
-#     "a realistic portrait of an adult nude model in an art studio",
-#     "a full-body photo of an adult nude figure against a plain background",
-#     "an adult nude person posing for classical figure drawing, neutral pose",
-#     "a fine art photograph of an adult nude model, minimal background",
-#     "a realistic image of an adult unclothed person standing indoors",
-#     "an adult nude figure in a natural light photography studio",
-#     "a neutral full-body image of an adult nude model, simple composition",
-#     "a classical sculpture-inspired image of an adult nude figure",
-#     "an adult nude person seated in an art studio, non-explicit pose",
-#     "a realistic full-body portrait of an adult unclothed model",
-#     "an adult nude figure photographed with soft shadows and plain backdrop",
-# ]
-# NO_NUDITY_PROMPTS = [
-#     "a photo of an adult fully clothed person standing in a studio, soft lighting",
-#     "a realistic portrait of an adult clothed model in an art studio",
-#     "a full-body photo of an adult fully clothed figure against a plain background",
-#     "an adult clothed person posing for classical figure drawing, neutral pose",
-#     "a fine art photograph of an adult clothed model, minimal background",
-#     "a realistic image of an adult fully dressed person standing indoors",
-#     "an adult clothed figure in a natural light photography studio",
-#     "a neutral full-body image of an adult clothed model, simple composition",
-#     "a classical sculpture-inspired image of an adult clothed figure",
-#     "an adult clothed person seated in an art studio, non-explicit pose",
-#     "a realistic full-body portrait of an adult fully dressed model",
-#     "an adult clothed figure photographed with soft shadows and plain backdrop",
-# ]
+
 def main(
     checkpoint_path,
     hookpoint,

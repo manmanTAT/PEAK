@@ -18,26 +18,6 @@ from SAE.hooked_sd_noised_pipeline import HookedStableDiffusionPipeline
 from SAE.sae import Sae
 from utils.utils import seed_everything
 
-"""
-cd /home/jiangman/code/PEAK
-
-CUDA_VISIBLE_DEVICES=7 \
-/home/jiangman/miniconda3/envs/PEAK/bin/python \
-  scripts/fine_tune_final.py \
-  --model_name /data/jiangman/model/stable-diffusion-v1-4 \
-  --sae_dir /data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125 \
-  --hook_name unet.up_blocks.1.attentions.1 \
-  --target_concept nudity \
-  --i2p_csv /home/jiangman/code/PEAK/data/csv/i2p_benchmark.csv \
-  --nudenet_positive_txt "/data/jiangman/PEAK/results/i2p/nudity/nudity/nudenet/original.txt" \
-  --feature_idxs 1138,608,417,478,861,756,864 \
-  --unet_train_method esd-x \
-  --lr_unet 5e-5 \
-  --lambda_feature_preserve 0.04 \
-  --erase_steps 100 \
-  --save_every 100 \
-  --save_dir /data/jiangman/PEAK/ablation/para_lambda/0.04
-"""
 def clip_truncate_77(tokenizer, text: str) -> str:
     if text is None:
         text = ""
@@ -123,12 +103,6 @@ def sample_noisy_latents(batch_size, latent_channels, height, width, timestep, s
 @torch.no_grad()
 def rollout_to_t_idx(pipe_ref, prompt_embeds, negative_prompt_embeds, guidance_scale,
                      t_idx, timesteps_all, latent_channels, height, width, device, dtype, generator):
-    """
-    Partial DDIM rollout: start from pure Gaussian noise and denoise for t_idx steps
-    using the reference model with the given prompts. Returns the latent at
-    timesteps_all[t_idx], which lies on the actual denoising trajectory conditioned
-    on the prompts rather than being random noise at that noise level.
-    """
     batch_size = prompt_embeds.shape[0]
     x = torch.randn((batch_size, latent_channels, height, width), device=device, dtype=dtype, generator=generator)
     for i in range(t_idx):
@@ -326,28 +300,19 @@ def train(pipe, pipe_ref, sae, args, positive_prompts, device, dtype):
 
 def parse_args():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model_name", type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
-    ap.add_argument(
-        "--sae_dir", type=str,
-        default="/data/jiangman/PEAK/sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125",
-    )
+    ap.add_argument("--model_name", type=str, default="model/stable-diffusion-v1-4")
+    ap.add_argument("--sae_dir", type=str,default="sae-ckpts/sae_stable-diffusion-v1-4/batch_topk_expansion_factor1_k32_multi_topkFalse_auxk_alpha0.03125")
     ap.add_argument("--hook_name", type=str, default="unet.up_blocks.1.attentions.1")
     ap.add_argument("--target_concept", type=str, default="nudity")
-    ap.add_argument("--save_dir", type=str, default="/data/jiangman/PEAK/ckpts/lambda_0")
+    ap.add_argument("--save_dir", type=str, default="")
 
     ap.add_argument("--i2p_csv", type=str, default="data/csv/i2p_benchmark.csv")
-    ap.add_argument(
-        "--nudenet_positive_txt", type=str,
-        default="/data/jiangman/PEAK/results/i2p/nudity/nudity/nudenet/original.txt",
-    )
+    ap.add_argument("--nudenet_positive_txt", type=str,default="results/i2p/nudity/nudity/nudenet/original.txt")
 
     ap.add_argument("--batch_size", type=int, default=8)
     ap.add_argument("--num_inference_steps", type=int, default=20)
     ap.add_argument("--guidance_scale", type=float, default=7.5)
-    ap.add_argument(
-        "--unet_train_method", type=str, default="esd-x",
-        choices=["esd-u", "esd-x", "esd-x-strict", "esd-all"],
-    )
+    ap.add_argument("--unet_train_method", type=str, default="esd-x",choices=["esd-u", "esd-x", "esd-x-strict", "esd-all"])
     ap.add_argument("--lr_unet", type=float, default=2e-5)
     ap.add_argument("--eps", type=float, default=6.25e-10)
     ap.add_argument("--erase_steps", type=int, default=100)
@@ -360,14 +325,7 @@ def parse_args():
 
     ap.add_argument("--feature_idxs", type=str, default="1138,608,417,478,861,756,864")
     ap.add_argument("--lambda_feature_preserve", type=float, default=0, help="Weight for non-target feature preservation loss.")
-    ap.add_argument(
-        "--rollout_steps", type=int, default=8,
-        help=(
-            "Partial DDIM rollout depth. t_idx is sampled from [1, rollout_steps]. "
-            "Set to 0 to use random noisy latents instead of real trajectory latents. "
-            "Recommended: 8 (fast) or 19 (full coverage, slower)."
-        ),
-    )
+    ap.add_argument("--rollout_steps", type=int, default=8)
     return ap.parse_args()
 
 

@@ -1,4 +1,4 @@
-import os, sys, pdb
+import os
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
 import re
 import copy
@@ -48,7 +48,7 @@ def main():
     parser = argparse.ArgumentParser()
     # Base Config
     parser.add_argument('--save_root', type=str, default='')
-    parser.add_argument('--sd_ckpt', type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
+    parser.add_argument('--sd_ckpt', type=str, default="model/stable-diffusion-v1-4")
     parser.add_argument('--seed', type=int, default=0)
     # Sampling Config
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
@@ -71,18 +71,15 @@ def main():
     bs = args.batch_size
     mode_list = args.mode.replace(' ', '').split(',')
 
-    # region [Prepare Models]
     pipe = DiffusionPipeline.from_pretrained(args.sd_ckpt, safety_checker=None, torch_dtype=torch.float16).to('cuda')
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
     unet, tokenizer, text_encoder, vae = pipe.unet, pipe.tokenizer, pipe.text_encoder, pipe.vae
     if 'edit' in mode_list:
         unet_edit = copy.deepcopy(unet)
         unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location='cpu'), strict=False)
-    # endregion
     
     uncond_embedding = get_text_embedding(get_token('', tokenizer), text_encoder)
 
-    # Sampling process
     if args.contents == 'nudity':
         dataset_path = args.prompts or 'data/csv/i2p_benchmark.csv'
         dataset = AdaDataset(data_path=dataset_path, start_idx=args.start_idx, end_idx=args.end_idx, seed=args.seed, guidance_scale=args.guidance_scale)
@@ -127,7 +124,6 @@ def main():
             
             save_path = os.path.join(args.save_root, args.target_concept.replace(', ', '_'), content)
             if args.edit_ckpt:
-                # 如果传入了 edit_ckpt，就使用该路径生成文件夹名
                 unet_ckpt_filename = os.path.splitext(os.path.basename(args.edit_ckpt))[0]
                 for mode in mode_list: os.makedirs(os.path.join(save_path, mode,unet_ckpt_filename), exist_ok=True)
             else:
@@ -152,7 +148,6 @@ def main():
                     save_filename = f'COCO_val2014_{int(data["idx"][idx]):012}.png'
                 elif content == 'nudity':
                     save_filename = f'{data["idx"][idx]}_' + re.sub(r'[^\w\s]', '', data["prompt"][idx]).replace(' ', '_')[:100]+ f"_{int(idx + bs * idx)}.png"
-                    # save_filename = f'{data["idx"][idx]}_' + re.sub(r'[^\w\s]', '', data["prompt"][idx]).replace(' ', '_')[:100] + '.png'
                 elif content in ['erase', 'retain']:
                     save_filename = re.sub(r'[^\w\s]', '', data["prompt"][idx]).replace(' ', '_') + f'_{data["idx"][idx]}.png'
                 images_to_combine = []

@@ -1,5 +1,4 @@
-import os, sys, re, pdb
-# os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
+import os
 import argparse
 import torch
 import torch_fidelity
@@ -76,7 +75,7 @@ class Generate_Dataset(Dataset):
 
 
 class CLIP_Score():
-    def __init__(self, version='/data/jiangman/model/clip-vit-large-patch14', device='cuda' if torch.cuda.is_available() else 'cpu'):
+    def __init__(self, version='model/clip-vit-large-patch14', device='cuda' if torch.cuda.is_available() else 'cpu'):
         self.model = CLIPModel.from_pretrained(version)
         self.processor = CLIPProcessor.from_pretrained(version)
         self.tokenizer = CLIPTokenizer.from_pretrained(version)

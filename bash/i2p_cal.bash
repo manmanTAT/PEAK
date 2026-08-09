@@ -1,5 +1,5 @@
-ROOT_PATH="/data/jiangman/PEAK/ablation/para_lambda/0.04/attack/attack/MMA/edit"
-SUBFOLDER="final"
+ROOT_PATH=""
+SUBFOLDER=""
 THRESHOLD=0.6
 
 # 运行 Python 脚本

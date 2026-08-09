@@ -3,9 +3,9 @@ CUDA_VISIBLE_DEVICES=7 python sample.py \
     --contents 'Hello Kitty' \
     --mode 'edit' \
     --target_concept 'Mario' \
-    --save_root '/data/jiangman/PEAK/ckpts/instance/Mario/2e-5/0.1/results' \
+    --save_root '' \
     --num_samples 10 --batch_size 10 \
-    --edit_ckpt '/data/jiangman/PEAK/ckpts/instance/Mario/2e-5/0.1/ckpt/final.pt' \
+    --edit_ckpt '' \
 
 
     # Snoopy, Mickey, Spongebob, Pikachu, Hello Kitty
@@ -13,9 +13,9 @@ TGT="Snoopy"
 OBJ="Snoopy"
 CUDA_VISIBLE_DEVICES=6 python clip_score_cal.py \
     --contents 'object' \
-    --root_path "/data/jiangman/instance_ckpt/1/2e-5/${TGT}/${OBJ}/edit" \
+    --root_path "" \
     --sub_root "final" \
-    --pretrained_path "/data/jiangman/PEAK/results/instance/Snoopy/${OBJ}/original"
+    --pretrained_path ""
 
 
 CUDA_VISIBLE_DEVICES=7 python sample.py \
@@ -23,8 +23,8 @@ CUDA_VISIBLE_DEVICES=7 python sample.py \
     --target_concept 'Van Gogh' \
     --contents 'Van Gogh, Caravaggio, Monet, Paul Gauguin, Picasso' \
     --mode 'edit' \
-    --edit_ckpt '/data/jiangman/PEAK/baselines/stereo/ckpt/VanGogh.pt' \
+    --edit_ckpt '' \
     --num_samples 10 --batch_size 10 \
-    --save_root '/data/jiangman/PEAK/results/style'
+    --save_root ''
 
     # Van Gogh, Caravaggio, Monet, Paul Gauguin, Picasso

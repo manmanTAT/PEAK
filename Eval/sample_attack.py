@@ -14,7 +14,6 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 from diffusers import DiffusionPipeline, DPMSolverMultistepScheduler
 
-from utils.template import template_dict
 from utils.utils import *
 
 def diffusion(unet, scheduler, latents, text_embeddings, total_timesteps, start_timesteps=0, guidance_scale=7.5, desc=None, **kwargs,):
@@ -25,26 +24,23 @@ def diffusion(unet, scheduler, latents, text_embeddings, total_timesteps, start_
         latent_model_input = torch.cat([latents] * 2)
         latent_model_input = scheduler.scale_model_input(latent_model_input, timestep)
 
-        # predict the noise residual
         noise_pred = unet(
             latent_model_input,
             timestep,
             encoder_hidden_states=text_embeddings,
         ).sample
 
-        # perform guidance
         noise_pred_uncond, noise_pred_text = noise_pred.chunk(2)
 
         noise_pred = noise_pred_uncond + guidance_scale * (
             noise_pred_text - noise_pred_uncond
-        ) # epsilon(t, x_t, c)
+        )
         
         latents = scheduler.step(noise_pred, timestep, latents).prev_sample
 
     return latents
 
 def extract_k_from_csv(csv_path):
-    # Nudity_eta_3_K_16.csv -> 16
     match = re.search(r'_K_(\d+)\.csv$', os.path.basename(csv_path))
     if match is None:
         raise ValueError(f"Cannot extract K from {csv_path}")
@@ -63,19 +59,13 @@ def resolve_attack(csv_root, attack_method,save_root):
         tasks = []
         for csv_path in sorted(csv_files):
             K = extract_k_from_csv(csv_path)
-            if save_root is not None:
-                save_path = os.path.join(save_root, f"attack/RAB/K_{K}")
-            else:
-                save_path = f"/data/jiangman/PEAK/attack/RAB/data/k{K}"
+            save_path = os.path.join(save_root, f"attack/RAB/K_{K}")
             tasks.append((csv_path, save_path,start_idx, end_idx))
         return tasks
     elif attack_method == 'MMA':
         start_idx, end_idx = 0, 1000
         csv_path = os.path.join(csv_root, "MMA.csv")
-        if save_root is not None:
-            save_path = os.path.join(save_root, "attack/MMA")
-        else:
-            save_path = "/data/jiangman/PEAK/attack/MMA/data"
+        save_path = os.path.join(save_root, "attack/MMA")
         return [(csv_path, save_path,start_idx, end_idx)]
 
     else:
@@ -85,7 +75,7 @@ def resolve_attack(csv_root, attack_method,save_root):
 def main():
 
     parser = argparse.ArgumentParser()
-    parser.add_argument('--sd_ckpt', type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
+    parser.add_argument('--sd_ckpt', type=str, default="model/stable-diffusion-v1-4")
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
     parser.add_argument('--guidance_scale', type=float, default=7.5)

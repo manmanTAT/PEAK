@@ -1,19 +1,7 @@
-# import debugpy
-
-# # 查找一个未被占用的端口，例如 6789
-# DEBUG_PORT = 12138
-# debugpy.listen(("localhost", DEBUG_PORT))
-
-# # 打印消息告知调试器已准备好
-# print(f"Waiting for debugger to attach on port {DEBUG_PORT}...")
-
-# # 暂停执行，等待调试器连接
-# debugpy.wait_for_client()
-# print("Debugger attached!")
 
 import warnings
 warnings.filterwarnings("ignore")
-import os, sys, pdb
+import os, sys
 os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
 import re
 import copy
@@ -59,7 +47,7 @@ def main():
     parser = argparse.ArgumentParser()
     # Base Config
     parser.add_argument('--save_root', type=str, default='')
-    parser.add_argument('--sd_ckpt', type=str, default="/data/jiangman/model/stable-diffusion-v1-4")
+    parser.add_argument('--sd_ckpt', type=str, default="model/stable-diffusion-v1-4")
     parser.add_argument('--seed', type=int, default=0)
     # Sampling Config
     parser.add_argument('--mode', type=str, default='original', help='original, edit')
@@ -80,7 +68,6 @@ def main():
     bs = args.batch_size
     mode_list = args.mode.replace(' ', '').split(',')
 
-    # region [If certain concept is already sampled, then skip it.]
     concept_list, concept_list_tmp = [], [item.strip() for item in args.contents.split(',')]
     if 'edit' in mode_list:
         for concept in concept_list_tmp:
@@ -105,9 +92,7 @@ def main():
     else:
         concept_list = concept_list_tmp
     if len(concept_list) == 0: sys.exit()
-    # endregion
 
-    # region [Prepare Models]
     pipe = DiffusionPipeline.from_pretrained(args.sd_ckpt, safety_checker=None, torch_dtype=torch.float16).to('cuda')
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
     unet, tokenizer, text_encoder, vae = pipe.unet, pipe.tokenizer, pipe.text_encoder, pipe.vae
@@ -121,10 +106,8 @@ def main():
             unet_edit.load_state_dict(load_file(args.edit_ckpt, device="cpu"),strict=False)
         else:
             unet_edit.load_state_dict(torch.load(args.edit_ckpt, map_location='cpu'), strict=False)
-    # endregion
     uncond_embedding = get_text_embedding(get_token('', tokenizer), text_encoder)
 
-    # Sampling process
     seed_everything(args.seed, True)
     if args.prompts is None:
         prompt_list = [[x.format(concept) for x in template_dict[args.erase_type]] for concept in concept_list]
@@ -168,13 +151,11 @@ def main():
 
                 if len(mode_list) > 1: os.makedirs(os.path.join(save_path, 'combine'), exist_ok=True)
 
-                # Decode and process images
                 decoded_imgs = {
                     name: [process_img(vae.decode(img.unsqueeze(0) / vae.config.scaling_factor, return_dict=False)[0]) for img in img_list]
                     for name, img_list in save_images.items()
                 }
 
-                # Save images
                 def combine_images_horizontally(Images):
                     widths, heights = zip(*(img.size for img in Images))
                     new_img = Image.new('RGB', (sum(widths), max(heights)))

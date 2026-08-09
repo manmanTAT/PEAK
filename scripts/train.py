@@ -1,16 +1,3 @@
-# import debugpy
-
-# # 查找一个未被占用的端口，例如 6789
-# DEBUG_PORT = 12138
-# debugpy.listen(("localhost", DEBUG_PORT))
-
-# # 打印消息告知调试器已准备好
-# print(f"Waiting for debugger to attach on port {DEBUG_PORT}...")
-
-# # 暂停执行，等待调试器连接
-# debugpy.wait_for_client()
-# print("Debugger attached!")
-
 
 import os
 import sys
@@ -32,8 +19,8 @@ class RunConfig(TrainConfig):
     seed: int = 42
     device: str = "cuda"
     num_epochs: int = 50
-    activations_base: str = "/data/jiangman/PEAK/activations/laion-coco-aesthetic/stable-diffusion-v1-4/output"
-    save_root: str = "/data/jiangman/PEAK/sae-ckpts"
+    activations_base: str = "activations/laion-coco-aesthetic/stable-diffusion-v1-4/output"
+    save_root: str = "sae-ckpts"
 
 def get_training_dataset_dirs(activations_base: str, hookpoint: str):
     hook_root = os.path.join(activations_base, hookpoint)

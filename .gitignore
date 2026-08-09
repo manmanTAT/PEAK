@@ -11,6 +11,11 @@ activations/
 figures/
 logs/
 ckpts/
+ablation_code/
+other_erasure/
+Flux/
+SDXL/
+
 # 忽略缓存
 __pycache__/
 

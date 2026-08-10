@@ -1,5 +1,5 @@
 # PEAK: Precise and Persistent Concept Erasure via k-Sparse Autoencoders
-
+[![Model on 🤗](https://img.shields.io/badge/Model_on-🤗-yellow.svg)](https://huggingface.co/manmanjiangTAT/PEAK)
 PEAK erases target concepts from diffusion models while preserving unrelated concepts and remaining robust to adversarial prompts.
 
 <p align="center">

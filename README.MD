@@ -2,6 +2,7 @@
 <a href="https://huggingface.co/manmanjiangTAT/PEAK">
   <img src="https://img.shields.io/badge/Model_on-🤗-yellow.svg">
 </a>
+
 PEAK erases target concepts from diffusion models while preserving unrelated concepts and remaining robust to adversarial prompts.
 
 <p align="center">
